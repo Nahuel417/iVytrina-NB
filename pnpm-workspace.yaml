@@ -1,0 +1,9 @@
+overrides:
+  undici: 7.30.1
+
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
+
+strictDepBuilds: true
+packageManagerStrictVersion: true

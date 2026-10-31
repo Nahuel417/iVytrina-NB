@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "apple-marketplace-local",
+  "main": "./workers/app.ts",
+  "compatibility_date": "2026-10-26",
+  "compatibility_flags": ["nodejs_compat"],
+  "send_metrics": false,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "apple-marketplace-local", "database_id": "00000000-0000-0000-0000-000000000001" }
+  ]
+}
