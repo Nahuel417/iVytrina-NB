@@ -4,7 +4,7 @@
 
 ### Incremento local de identidad aprobado
 - Better Auth 1.7.14 con D1 local: usuarios, sesiones, credenciales y verificaciones; rol público predeterminado `user`, no editable desde el registro.
-- Registro, ingreso/cierre de sesión, confirmación y recuperación mediante buzón local de pruebas. El administrador inicial usa correo/contraseña, con correo confirmado por comando local; no hay bootstrap HTTP público.
+- Registro, ingreso/cierre de sesión, confirmación y recuperación mediante buzón local de pruebas. El superadmin inicial usa correo/contraseña, con correo confirmado por comando local; no hay bootstrap HTTP público.
 - Sin dominio propio: no configurar proveedor ni enviar correo real. Resend es recomendación provisional, no servicio activado. Google y correo real siguen pendientes del MVP.
 - Autenticación y buzón habilitados solo en desarrollo sobre `127.0.0.1`; no disponibles en el build de preview/producción. Es una validación local, no una implementación productiva terminada de HU-02.
 - Alta de comercio aprobada e implementada como incremento local descrito a continuación: nombre, ciudad, dirección pública si atiende presencialmente y WhatsApp obligatorio. Se admiten solo entregas, nombres repetidos y preparación de sucursales durante aprobación. Revisión administrativa de datos sin contacto obligatorio. Provincia inicial pendiente.
@@ -15,6 +15,13 @@
 - Panel administrativo de revisión: aprobar o rechazar pendientes con motivo obligatorio; reabrir rechazadas. Acciones auditadas y versiones verificadas para evitar decisiones obsoletas. Los controles de propiedad y rol son del servidor.
 - Ciudad como texto validado para la prueba local, expresamente aprobado mientras provincia/lista normalizada siguen pendientes. Dirección obligatoria solo si atiende presencialmente; contacto de sucursal vacío hereda WhatsApp general.
 - Pantallas funcionales mínimas, sin tema definitivo. DEV/127.0.0.1 únicamente; preview/producción no habilitados. Sin fichas públicas, catálogo, publicaciones ni suspensión/bloqueo en este incremento; esas reglas aprobadas permanecen pendientes de implementación.
+
+### Incremento local de roles y solicitudes públicas aprobado
+- Roles: `superadmin` (administración, solicitudes y altas), `owner` (dueño de uno o más comercios) y `user` (cuenta normal). El registro público siempre crea `user`; los roles no se eligen desde el cliente. Norma de compatibilidad: cualquier rol desconocido falla cerrado como `user`.
+- La solicitud pública de comercio es anónima y no crea comercios, cuentas ni permisos. Se guarda en `commerce_request` con estado `received`; el superadmin contacta al solicitante, verifica su cuenta y completa el alta.
+- El alta asistida crea el comercio **aprobado**, lo asigna a una cuenta con correo verificado, promueve `user` a `owner` cuando corresponde y marca la solicitud `resolved` en un mismo lote. `discarded` puede reabrirse; `resolved` no se reconvierte. Los envíos repetidos se conservan como solicitudes independientes.
+- El superadmin puede editar cualquier comercio; cada edición ajena queda auditada en `commerce_edit` sin cambiar propietario ni estado. La propiedad sigue verificándose por fila en el servidor.
+- El formulario público pide datos mínimos (contacto, comercio, correo, WhatsApp, ciudad y modalidad); el alta completa comercio y primera sucursal. Sin borrado automático en esta etapa local.
 
 ## Arquitectura A aprobada
 | Área | Decisión |
@@ -63,7 +70,7 @@ La aprobación selecciona tecnologías, no acredita pruebas de compatibilidad, r
 
 ### Trabajo, interfaz y entrega
 - shadcn/ui es la base elegida para componentes; tema, preset y pantallas se definirán antes de la etapa de UI correspondiente.
-- Sistema visual local aprobado: verde esmeralda como acento principal, fondo gris verdoso claro, tarjetas blancas, radios de 14 px y Geist. Se implementó con Tailwind v4 y componentes shadcn/ui copiados como código propio (sin dependencia runtime del CLI), con componentes compartidos reutilizables; naranja descartado como acento. Skeleton en primera carga y spinner en mutaciones. Sigue siendo un sistema local, no una marca ni un tema definitivo; ver `06-diseno-ui.md`.
+- Sistema visual local aprobado: **Soft Graphite** (fondo `#EEF0F2`, superficie `#F9FAFB`, grafito `#25282D`, texto secundario `#606670`, borde `#DADDE2`, hover `#E5E8EC`), radios de 14 px y Geist. Los estados usan `success` `#2F6B4F`, `warning` `#7A4B00`, `destructive` `#B42318` e `info` `#245C87` con fondos suaves y texto/icono. Los campos usan borde `#7A828E` y foco sólido por accesibilidad; sin modo oscuro. Se implementó con Tailwind v4 y shadcn/ui copiado como código propio; ver `06-diseno-ui.md`.
 - Usar ODD y TDD cuando exista un comportamiento determinista comprobable; verificación proporcional al riesgo. No adoptar SDD ni ceremonias redundantes.
 - Gestor de paquetes: pnpm 10.18.3 fijado en `packageManager`, con `pnpm-lock.yaml` como único lockfile. Instalación reproducible mediante `pnpm install --frozen-lockfile`; scripts de dependencias permitidos solo para `esbuild` y `workerd`, con fallo ante scripts nuevos no revisados. Override nativo de pnpm para `undici` 7.30.1; no mezclar instalaciones npm/pnpm.
 - Repositorio privado en GitHub Free, con un único desarrollador y sin aprobaciones obligatorias de terceros.

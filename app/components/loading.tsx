@@ -3,7 +3,7 @@ import { Skeleton } from "~/components/ui/skeleton";
 
 export function ListSkeleton({ count = 2 }: { count?: number }) {
   return (
-    <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading">
+    <div className="flex flex-col gap-3" aria-busy="true" aria-label="Cargando">
       {Array.from({ length: count }, (_, index) => (
         <Card key={index}>
           <CardHeader>
@@ -19,14 +19,14 @@ export function ListSkeleton({ count = 2 }: { count?: number }) {
           </CardContent>
         </Card>
       ))}
-      <span className="sr-only">Loading content…</span>
+      <span className="sr-only">Cargando contenido…</span>
     </div>
   );
 }
 
 export function DetailSkeleton() {
   return (
-    <Card aria-busy="true" aria-label="Loading application">
+    <Card aria-busy="true" aria-label="Cargando solicitud">
       <CardContent className="flex flex-col gap-5 p-6">
         <Skeleton className="h-7 w-56" />
         <Skeleton className="h-4 w-72" />
@@ -35,7 +35,7 @@ export function DetailSkeleton() {
           <Skeleton className="h-16 w-full" />
         </div>
         <Skeleton className="h-40 w-full" />
-        <span className="sr-only">Loading application…</span>
+        <span className="sr-only">Cargando solicitud…</span>
       </CardContent>
     </Card>
   );

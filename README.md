@@ -45,7 +45,7 @@ pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-Abrir la dirección local que indique la terminal (normalmente `http://127.0.0.1:5173`). El servidor usa el runtime local de Cloudflare; no necesita login ni credenciales. Detenerlo con `Ctrl+C`. La pantalla de inicio es una comprobación técnica, no el diseño aprobado del producto.
+Abrir `http://127.0.0.1:5180`. El servidor usa el runtime local de Cloudflare; no necesita login ni credenciales. Detenerlo con `Ctrl+C`. La pantalla de inicio es una comprobación técnica, no el diseño aprobado del producto.
 
 ### Comprobaciones
 ```powershell
@@ -84,19 +84,20 @@ pnpm run dev
 ```
 
 - `auth:setup` crea un secreto aleatorio en `.dev.vars` sin sobrescribir un archivo existente y aplica el esquema de Better Auth en D1 **local**, más la tabla del buzón de pruebas. No crea una base remota. Si el archivo existente no tiene `AUTH_SECRET` generado por este comando, revisarlo manualmente; nunca pegar secretos en el chat.
-- `auth:admin` pide nombre, correo y contraseña oculta (mínimo 12 caracteres). Crea únicamente el primer administrador, con correo confirmado y contraseña hasheada. Rechaza reutilizar cuentas existentes o crear otro administrador. No pasar contraseñas como argumentos ni usar credenciales reales para pruebas.
+- `auth:admin` pide nombre, correo y contraseña oculta (mínimo 12 caracteres). Crea únicamente el primer **superadmin** local, con correo confirmado y contraseña hasheada. Rechaza reutilizar cuentas existentes o crear otro superadmin. No pasar contraseñas como argumentos ni usar credenciales reales para pruebas.
+- Roles: `superadmin` (administración, solicitudes y altas), `owner` (dueño de uno o más comercios) y `user` (cuenta normal). El registro público siempre crea `user`; los roles no se eligen desde el formulario.
 - Para automatización local, `pnpm auth:admin --stdin` acepta exclusivamente JSON por entrada estándar con `name`, `email` y `password` (máximo 4096 bytes). No escribir el JSON secreto en la línea de comandos ni en archivos versionados: debe llegar por un canal de entrada seguro. Las pruebas automatizadas verifican este camino completo; el prompt interactivo requiere validación manual en una terminal real.
 - Abrir `/auth/register` para registrar usuarios, `/auth/login` para ingresar y `/auth/forgot` para recuperar contraseña. La confirmación es obligatoria para el registro público; no concede permisos administrativos.
-- Abrir `/local-mailbox` y pulsar **Load messages** para acceder a los enlaces de confirmación/recuperación. No se envía ningún correo real. El buzón contiene enlaces sensibles de prueba: cualquier persona con acceso al equipo puede usarlos. Solo se muestra en desarrollo sobre `127.0.0.1`; no exponer el servidor mediante túneles, proxies o la red local.
+- Abrir `/local-mailbox` y pulsar **Cargar mensajes** para acceder a los enlaces de confirmación/recuperación. No se envía ningún correo real. El buzón contiene enlaces sensibles de prueba: cualquier persona con acceso al equipo puede usarlos. Solo se muestra en desarrollo sobre `127.0.0.1`; no exponer el servidor mediante túneles, proxies o la red local.
 - `pnpm auth:clear-mail` borra los mensajes locales, no los usuarios. El buzón muestra mensajes de la última hora; los anteriores se eliminan al generar uno nuevo. Los datos locales persisten bajo `.wrangler/` y no deben compartirse.
 
 Cerrar sesión invalida la sesión en el servidor. Restablecer la contraseña invalida las sesiones anteriores; no se almacenan contraseñas en texto plano ni se imprimen enlaces/tokens en logs de aplicación. La interfaz es funcional para validación, no el tema visual definitivo.
 
 `preview` sigue comprobando el SSR compilado, pero **no habilita esta autenticación ni el buzón**: las páginas responden 404 y la API de autenticación 503. Google, correo real, configuración de staging/producción y adecuación del hash a CPU de Workers Free quedan pendientes. No considerar este incremento listo para producción.
 
-Las pruebas de autenticación crean una copia y una base D1 aisladas en el directorio temporal externo; no usan ni borran tus cuentas locales. Verifican permisos de registro, administrador inicial, confirmación, sesiones, recuperación y rechazo de orígenes externos. La hidratación en navegador sigue siendo una comprobación aparte.
+Las pruebas de autenticación crean una copia y una base D1 aisladas en el directorio temporal externo; no usan ni borran tus cuentas locales. Verifican permisos de registro, superadmin inicial, confirmación, sesiones, recuperación y rechazo de orígenes externos. La hidratación en navegador sigue siendo una comprobación aparte.
 
-### Probar alta y aprobación de comercios
+### Probar solicitudes y alta de comercios
 Con el servidor detenido y la autenticación ya preparada:
 
 ```powershell
@@ -104,22 +105,23 @@ pnpm commerce:setup
 pnpm run dev
 ```
 
-1. Ingresar como usuario confirmado en `/auth/login` y abrir **My commerces** (`/commerces`).
-2. Elegir **Apply for a commerce**. Completar nombre comercial, WhatsApp y primera sucursal. Se admiten varios comercios por cuenta y nombres comerciales repetidos.
-3. Cada sucursal requiere nombre, ciudad y modalidad. Si atiende presencialmente, exige dirección pública; si solo entrega, no requiere domicilio privado. WhatsApp propio es opcional: vacío usa el general del comercio. Se pueden agregar, editar y desactivar sucursales mientras la solicitud está pendiente; no se borran implícitamente.
-4. Ingresar con el administrador en otra sesión/navegador y abrir **Review commerce applications** (`/admin/applications`). Revisar los datos y aprobar o rechazar con motivo. Para volver a revisar una rechazada, usar **Reopen**.
-5. El propietario consulta estado/motivo en su panel. Editar no cambia el estado: una rechazada no se reabre sola y una aprobada no requiere nueva aprobación. Ante un conflicto, recargar la solicitud antes de volver a guardar; la recarga descarta cambios no guardados.
+1. Abrir `/commerces` y elegir **Solicitar un comercio** (`/commerces/new`). El formulario es público: no requiere sesión y pide nombre de contacto, nombre del comercio, correo, WhatsApp, ciudad y modalidad. Enviar **no** crea el comercio, no crea una cuenta y no concede permisos.
+2. Ingresar como superadmin en `/auth/login` y abrir `/admin/requests`. La solicitud aparece como **Recibida**. Contactar a la persona por el correo o WhatsApp mostrados.
+3. Pedirle que se registre en `/auth/register` y confirme su correo desde `/local-mailbox`. La cuenta debe quedar verificada.
+4. En la solicitud, elegir **Dar de alta**, buscar la cuenta por correo y completar el comercio y su primera sucursal. Si la cuenta no coincide con el correo de la solicitud, hay que confirmar explícitamente la diferencia.
+5. Al confirmar, el comercio queda **aprobado** y asignado, la solicitud pasa a **Resuelta** y la cuenta pasa a `owner` si era `user`. El dueño lo ve en `/commerces/mine` y puede editarlo.
+6. Las solicitudes se pueden **Descartar** y **Reabrir**; una resuelta no se puede volver a convertir. El superadmin puede editar cualquier comercio desde `/admin/applications`; cada edición administrativa queda registrada sin cambiar propietario ni estado.
 
-`commerce:setup` crea tres tablas e índices nuevos en D1 local; es repetible y no altera cuentas ni registros existentes. Debe ejecutarse después de `auth:setup`. No acepta operaciones remotas. No borres `.wrangler/` como forma de actualizar el esquema: contiene tus cuentas y datos locales.
+`commerce:setup` crea las tablas e índices nuevos en D1 local (comercios, sucursales, historial administrativo, auditoría de ediciones, solicitudes y su historial); es repetible y no altera cuentas ni registros existentes. Debe ejecutarse después de `auth:setup`. No acepta operaciones remotas. No borres `.wrangler/` como forma de actualizar el esquema: contiene tus cuentas y datos locales.
 
-Datos validados: nombres y ciudad hasta 120 caracteres, dirección hasta 240, motivo hasta 1000; WhatsApp con código de país y 7–15 dígitos sin espacios; solicitud JSON hasta 32 KiB. Las escrituras verifican sesión, propiedad y origen en el servidor. Las decisiones administrativas registran actor, acción, motivo y fecha; las versiones y escrituras en lote evitan decisiones obsoletas o cambios parciales.
+Datos validados: nombres y ciudad hasta 120 caracteres, dirección hasta 240, motivo hasta 1000; WhatsApp con código de país y 7–15 dígitos sin espacios; solicitud JSON hasta 32 KiB. La solicitud pública valida correo, teléfono y campos permitidos. Las escrituras privadas verifican sesión, rol, propiedad y origen en el servidor. Las decisiones administrativas registran actor, acción, motivo y fecha; las versiones y escrituras en lote evitan decisiones obsoletas o cambios parciales. El alta y la resolución de la solicitud se confirman en un mismo lote transaccional.
 
 Las pruebas usan bases temporales aisladas. La caché de Vite vive en `.wrangler/vite-cache` de cada copia, no en el `node_modules` compartido: así varios servidores de prueba no sobrescriben sus dependencias optimizadas.
 
 La ciudad es texto solo para estas pruebas: provincia y lista normalizada siguen pendientes. No hay fichas públicas, catálogo/productos, suspensión/bloqueo ni diseño visual definitivo en este incremento. Las pantallas y APIs de comercios están deshabilitadas en preview/producción. No declarar M1/M8 completos.
 
 ### Sistema visual local
-La interfaz usa Tailwind v4, shadcn/ui y componentes compartidos en `app/components/`; los tokens viven en `app/app.css`. El acento aprobado es verde esmeralda, con fondo claro, tarjetas blancas y tipografía Geist. Las capturas en `references/` orientan la estética, pero no agregan carrito, favoritos, publicidad ni métricas.
+La interfaz usa Tailwind v4, shadcn/ui y componentes compartidos en `app/components/`; los tokens viven en `app/app.css`. La identidad aprobada es **Soft Graphite**: fondo `#EEF0F2`, superficie `#F9FAFB`, grafito `#25282D` y texto secundario `#606670`. Los estados usan success, warning, destructive e info con fondos suaves; el grafito sigue siendo el color de acción. Inputs con borde accesible y foco sólido; sin modo oscuro.
 
 Reglas para pantallas nuevas:
 
