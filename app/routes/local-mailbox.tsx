@@ -19,12 +19,12 @@ import type { Route } from "./+types/local-mailbox";
 
 export function loader({ request }: Route.LoaderArgs) {
   if (!import.meta.env.DEV || new URL(request.url).hostname !== "127.0.0.1")
-    throw new Response("Not found", { status: 404 });
+    throw new Response("No encontrado", { status: 404 });
   return null;
 }
 export const headers = () => ({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
 export const meta = () => [
-  { title: "Local test mailbox" },
+  { title: "Buzón de prueba local" },
   { name: "referrer", content: "no-referrer" },
 ];
 
@@ -34,7 +34,7 @@ type Notice = { text: string; tone: "info" | "success" | "error" };
 export default function Mailbox() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [notice, setNotice] = useState<Notice>({
-    text: "Load messages to view local verification and recovery links.",
+    text: "Carga los mensajes para ver los enlaces de verificación y recuperación locales.",
     tone: "info",
   });
   const [loaded, setLoaded] = useState(false);
@@ -53,13 +53,13 @@ export default function Mailbox() {
       setLoaded(true);
       setNotice({
         text: data.length
-          ? "Messages loaded. Links expire; request a new one if needed."
-          : "No recent messages. Register or request password recovery first.",
+          ? "Mensajes cargados. Los enlaces vencen; solicita uno nuevo si es necesario."
+          : "No hay mensajes recientes. Primero registra una cuenta o solicita la recuperación de contraseña.",
         tone: data.length ? "success" : "info",
       });
     } catch {
       setNotice({
-        text: "Mailbox unavailable. Run pnpm auth:setup and use the development server on 127.0.0.1.",
+        text: "Buzón no disponible. Ejecuta pnpm auth:setup y usa el servidor de desarrollo en 127.0.0.1.",
         tone: "error",
       });
     } finally {
@@ -68,10 +68,10 @@ export default function Mailbox() {
   }
 
   return (
-    <AppShell backTo="/auth/login" backLabel="Back to sign in">
+    <AppShell backTo="/auth/login" backLabel="Volver a iniciar sesión">
       <PageHeader
-        title="Local test mailbox"
-        description="Verification and recovery links for local testing only. No real email is sent."
+        title="Buzón de prueba local"
+        description="Enlaces de verificación y recuperación solo para pruebas locales. No se envía correo real."
         actions={
           <Button type="button" className="group" disabled={busy} onClick={() => void load()}>
             {busy ? (
@@ -79,14 +79,14 @@ export default function Mailbox() {
             ) : (
               <MotionIcon icon={RefreshCwIcon} motion="refresh" data-icon="inline-start" />
             )}
-            {busy ? "Loading…" : loaded ? "Reload messages" : "Load messages"}
+            {busy ? "Cargando…" : loaded ? "Recargar mensajes" : "Cargar mensajes"}
           </Button>
         }
       />
 
-      <InlineAlert tone="info" title="Development only" className="mb-5">
-        Anyone with access to this computer can read these links. Never use real credentials or
-        expose this server to a network.
+      <InlineAlert tone="info" title="Solo desarrollo" className="mb-5">
+        Cualquier persona con acceso a esta computadora puede leer estos enlaces. No uses
+        credenciales reales ni expongas este servidor a la red.
       </InlineAlert>
 
       <InlineAlert tone={notice.tone} className="mb-5">
@@ -94,7 +94,7 @@ export default function Mailbox() {
       </InlineAlert>
 
       {busy && !loaded ? (
-        <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading messages">
+        <div className="flex flex-col gap-3" aria-busy="true" aria-label="Cargando mensajes">
           {Array.from({ length: 2 }, (_, index) => (
             <Card key={index}>
               <CardHeader>
@@ -106,13 +106,13 @@ export default function Mailbox() {
               </CardContent>
             </Card>
           ))}
-          <span className="sr-only">Loading messages…</span>
+          <span className="sr-only">Cargando mensajes…</span>
         </div>
       ) : loaded && messages.length === 0 ? (
         <EmptyState
           icon={InboxIcon}
-          title="No messages yet"
-          description="Register an account or request a password recovery to generate a local message."
+          title="Todavía no hay mensajes"
+          description="Registra una cuenta o solicita la recuperación de contraseña para generar un mensaje local."
         />
       ) : (
         <ul className="flex flex-col gap-3">
@@ -123,17 +123,17 @@ export default function Mailbox() {
                   <CardTitle className="flex flex-wrap items-center gap-2">
                     {message.email}
                     <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
-                      {message.kind === "verification" ? "Email verification" : "Password recovery"}
+                      {message.kind === "verification" ? "Verificación de correo" : "Recuperación de contraseña"}
                     </span>
                   </CardTitle>
                   <CardDescription>
-                    Local test message. Open the link to continue the flow.
+                    Mensaje de prueba local. Abre el enlace para continuar el flujo.
                   </CardDescription>
                 </CardHeader>
                 <CardFooter className="justify-end">
                   <Button asChild variant="outline" className="group">
                     <a href={message.url} referrerPolicy="no-referrer">
-                      {message.kind === "verification" ? "Confirm email" : "Reset password"}
+                      {message.kind === "verification" ? "Confirmar correo" : "Restablecer contraseña"}
                       <MotionIcon icon={ArrowUpRightIcon} motion="navigate" data-icon="inline-end" />
                     </a>
                   </Button>

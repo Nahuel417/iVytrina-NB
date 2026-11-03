@@ -32,7 +32,7 @@ test("local commerce applications isolate owners and enforce audited approval tr
       try {
         const db=platform.env.DB;
         const secret=(await readFile('.dev.vars','utf8')).match(/AUTH_SECRET=(\\w+)/)[1];
-        const auth=createLocalAuth(db,secret,'http://127.0.0.1:5173');
+        const auth=createLocalAuth(db,secret,'http://127.0.0.1:5180');
         await createInitialAdmin(auth,db,{name:'Admin',email:'admin@example.test',password:'Commerce-test-password-829!'});
         for(const name of ['alice','bob']) {
           const user=await auth.api.signUpEmail({body:{name,email:name+'@example.test',password:'Commerce-test-password-829!'}});
@@ -69,18 +69,61 @@ test("local commerce applications isolate owners and enforce audited approval tr
       cookies[name] = response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
     }
     assert.equal((await request("/api/commerces")).status, 401);
-    const anonymousPage = await fetch(`${origin}/commerces`, { redirect: "manual" });
-    assert.equal(anonymousPage.status, 303);
-    assert.equal(anonymousPage.headers.get("location"), `${origin}/auth/login`);
+    const publicLanding = await fetch(`${origin}/commerces`, { redirect: "manual" });
+    assert.equal(publicLanding.status, 200);
+    assert.match(await publicLanding.text(), /Solicitar un comercio/);
+    const publicRequestPage = await fetch(`${origin}/commerces/new`, { redirect: "manual" });
+    assert.equal(publicRequestPage.status, 200);
+    const anonymousPanel = await fetch(`${origin}/commerces/mine`, { redirect: "manual" });
+    assert.equal(anonymousPanel.status, 303);
+    assert.ok(anonymousPanel.headers.get("location").startsWith(`${origin}/auth/login`));
     const deniedAdmin = await fetch(`${origin}/admin/applications`, {
       headers: { Cookie: cookies.bob },
       redirect: "manual",
     });
     assert.equal(deniedAdmin.status, 303);
-    assert.equal(deniedAdmin.headers.get("location"), `${origin}/commerces`);
+    assert.equal(deniedAdmin.headers.get("location"), `${origin}/commerces/mine`);
     assert.equal((await request("/api/admin/applications", cookies.alice)).status, 403);
     const branch = { name: "Main branch", city: "Test City", mode: "storefront", address: "123 Test Street", whatsapp: "", active: true };
     const input = { name: "Apple Shop", whatsapp: "+5491112345678", branches: [branch] };
+
+    // Public intake: no session, creates a private request only.
+    const requestBody = { contactName: "Bob", commerceName: "Bob Store", email: "bob@example.test", whatsapp: "+5491112345678", city: "Cordoba", mode: "delivery" };
+    assert.equal((await request("/api/admin/requests")).status, 401);
+    assert.equal((await request("/api/commerce-requests", "", "POST", { ...requestBody, contactName: "" })).status, 400);
+    assert.equal((await request("/api/commerce-requests", "", "POST", { ...requestBody, email: "not-an-email" })).status, 400);
+    assert.equal((await request("/api/commerce-requests", "", "POST", requestBody, "https://evil.example")).status, 403);
+    assert.equal((await request("/api/commerce-requests", "", "POST", requestBody)).status, 201);
+    const requests = await request("/api/admin/requests", cookies.admin).then((response) => response.json());
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].status, "received");
+    assert.equal(requests[0].account?.email, "bob@example.test");
+    assert.equal((await request("/api/admin/requests", cookies.alice)).status, 403);
+    const requestId = requests[0].id;
+    const conversion = {
+      accountId: requests[0].account.id,
+      commerce: { name: "Bob Store", whatsapp: "+5491112345678", branches: [{ name: "Bob Store", city: "Cordoba", mode: "delivery", address: "", whatsapp: "", active: true }] },
+    };
+    const converted = await request(`/api/admin/requests/${requestId}/convert`, cookies.admin, "POST", conversion);
+    assert.equal(converted.status, 201);
+    const bobCommerce = await converted.json();
+    assert.equal(bobCommerce.status, "approved");
+    assert.equal(bobCommerce.ownerId, requests[0].account.id);
+    assert.equal((await request("/api/admin/requests", cookies.admin).then((response) => response.json())).find((item) => item.id === requestId).status, "resolved");
+    assert.equal((await request(`/api/admin/requests/${requestId}/convert`, cookies.admin, "POST", conversion)).status, 409);
+    assert.equal((await request("/api/commerces", cookies.bob).then((response) => response.json())).length, 1);
+    assert.equal((await request(`/api/commerces/${bobCommerce.id}`, cookies.bob)).status, 200);
+    assert.equal((await request("/api/admin/applications", cookies.bob)).status, 403);
+    assert.equal((await request("/api/auth/get-session", cookies.bob).then((response) => response.json())).user.role, "owner");
+
+    // Discard and reopen a second request without touching the first one.
+    assert.equal((await request("/api/commerce-requests", "", "POST", { ...requestBody, commerceName: "Second Store", email: "bob@example.test" })).status, 201);
+    const secondId = (await request("/api/admin/requests", cookies.admin).then((response) => response.json())).find((item) => item.commerceName === "Second Store").id;
+    assert.equal((await request(`/api/admin/requests/${secondId}/discard`, cookies.admin, "POST")).status, 200);
+    assert.equal((await request(`/api/admin/requests/${secondId}/discard`, cookies.admin, "POST")).status, 409);
+    assert.equal((await request(`/api/admin/requests/${secondId}/reopen`, cookies.admin, "POST")).status, 200);
+    assert.equal((await request("/api/admin/requests", cookies.admin).then((response) => response.json())).find((item) => item.id === secondId).status, "received");
+
     const invalid = await request("/api/commerces", cookies.alice, "POST", { ...input, branches: [{ ...branch, address: "" }] });
     assert.equal(invalid.status, 400);
     assert.equal((await request("/api/commerces", cookies.alice).then((response) => response.json())).length, 0);
@@ -92,7 +135,7 @@ test("local commerce applications isolate owners and enforce audited approval tr
     assert.equal(commerce.branches[0].effectiveWhatsapp, input.whatsapp);
     const anonymousEditor = await fetch(`${origin}/commerces/${id}`, { redirect: "manual" });
     assert.equal(anonymousEditor.status, 303);
-    assert.equal(anonymousEditor.headers.get("location"), `${origin}/auth/login`);
+    assert.equal(anonymousEditor.headers.get("location").startsWith(`${origin}/auth/login`), true);
     assert.equal((await request(`/api/commerces/${id}`, cookies.bob)).status, 404);
     assert.equal((await request(`/api/commerces/${id}`, cookies.bob, "PUT", { ...input, version: commerce.version })).status, 404);
     const ownerInput = (record) => ({ name: record.name, whatsapp: record.whatsapp, version: record.version,
@@ -164,16 +207,18 @@ test("local commerce applications isolate owners and enforce audited approval tr
     assert.ok(audited.actions.some((action) => action.action === "reopen"));
     assert.equal(audited.actions.filter((action) => action.action === "approve").length, 1);
     assert.equal((await request("/api/commerces", cookies.alice).then((response) => response.json())).length, 1);
-    assert.equal((await request("/api/commerces", cookies.bob).then((response) => response.json())).length, 1);
+    assert.equal((await request("/api/commerces", cookies.bob).then((response) => response.json())).length, 2);
     const another = await request("/api/commerces", cookies.alice, "POST", input);
     assert.equal(another.status, 201);
     assert.equal((await request("/api/commerces", cookies.alice).then((response) => response.json())).length, 2);
     assert.equal((await request(`/api/commerces/${id}`, cookies.alice).then((response) => response.json())).status, "approved");
-    for (const path of ["/commerces", "/commerces/new", `/commerces/${id}`]) {
+    for (const [path, copy] of [["/commerces", "Solicitar un comercio"], ["/commerces/new", "Solicitar un comercio"], ["/commerces/mine", "Mis comercios"], [`/commerces/${id}`, "Editar comercio"]]) {
       const page = await request(path, cookies.alice);
       assert.equal(page.status, 200);
       assert.equal(page.headers.get("cache-control"), "no-store");
-      assert.match(await page.text(), /<h1[\s>]/);
+      const html = await page.text();
+      assert.match(html, /<h1[\s>]/);
+      assert.ok(html.includes(copy), `${path} must render Spanish copy: ${copy}`);
     }
     assert.equal(
       (
@@ -185,6 +230,12 @@ test("local commerce applications isolate owners and enforce audited approval tr
       303,
     );
     assert.equal((await request("/admin/applications", cookies.admin)).status, 200);
+    assert.ok((await request("/admin/applications", cookies.admin).then((response) => response.text())).includes("Comercios registrados"), "/admin/applications must render Spanish copy");
+    assert.equal((await request("/admin/requests", cookies.admin)).status, 200);
+    assert.ok((await request("/admin/requests", cookies.admin).then((response) => response.text())).includes("Solicitudes de comercio"), "/admin/requests must render Spanish copy");
+    const deniedRequests = await fetch(`${origin}/admin/requests`, { headers: { Cookie: cookies.alice }, redirect: "manual" });
+    assert.equal(deniedRequests.status, 303);
+    assert.equal(deniedRequests.headers.get("location"), `${origin}/commerces/mine`);
     assert.equal((await request(`/shops/${id}`)).status, 404, "No public shop surface exists in this slice");
     assert.doesNotMatch(logs, /Commerce-test-password/);
   } finally {

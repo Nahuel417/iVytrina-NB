@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { PlusIcon, RefreshCwIcon, SaveIcon } from "lucide-react";
 import { AppShell } from "~/components/app-shell";
 import { DetailSkeleton } from "~/components/loading";
@@ -25,7 +25,6 @@ import {
   FieldDescription,
   FieldGroup,
   FieldLabel,
-  FieldLegend,
   FieldSet,
 } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -42,7 +41,7 @@ import type { Branch, Commerce } from "~/lib/commerce";
 import { commerceRequest } from "~/lib/commerce-client";
 
 export const headers = () => ({ "Cache-Control": "no-store" });
-export const meta = () => [{ title: "Commerce application | Apple Marketplace" }];
+export const meta = () => [{ title: "Editar comercio | iVytrina" }];
 
 const emptyBranch = (): Branch => ({
   name: "",
@@ -60,13 +59,13 @@ export default function CommerceEditor() {
 }
 
 function Editor({ id }: { id: string }) {
-  const creating = id === "new";
-  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const fromAdmin = searchParams.get("from") === "admin";
   const [record, setRecord] = useState<Commerce | null>(null);
   const [name, setName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
-  const [branches, setBranches] = useState<Branch[]>([emptyBranch()]);
-  const [loading, setLoading] = useState(!creating);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
 
@@ -78,7 +77,6 @@ function Editor({ id }: { id: string }) {
   }
 
   useEffect(() => {
-    if (creating) return;
     const controller = new AbortController();
     commerceRequest<Commerce>(`/api/commerces/${id}`, "GET", undefined, controller.signal)
       .then(load)
@@ -90,7 +88,7 @@ function Editor({ id }: { id: string }) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [creating, id]);
+  }, [id]);
 
   function updateBranch(index: number, change: Partial<Branch>) {
     setBranches((current) =>
@@ -105,36 +103,19 @@ function Editor({ id }: { id: string }) {
     setBusy(true);
     setNotice(null);
     try {
-      const body = creating
-        ? {
-            name,
-            whatsapp,
-            branches: branches.map(({ name, city, mode, address, whatsapp, active }) => ({
-              name,
-              city,
-              mode,
-              address,
-              whatsapp,
-              active,
-            })),
-          }
-        : commerceInput({ ...record!, name, whatsapp, branches });
       const data = await commerceRequest<Commerce>(
-        creating ? "/api/commerces" : `/api/commerces/${id}`,
-        creating ? "POST" : "PUT",
-        body,
+        `/api/commerces/${id}`,
+        "PUT",
+        commerceInput({ ...record!, name, whatsapp, branches }),
       );
-      if (creating) navigate(`/commerces/${data.id}`, { replace: true });
-      else {
-        load(data);
-        setNotice({
-          text: "Changes saved. Administrative status has not changed.",
-          tone: "success",
-        });
-      }
+      load(data);
+      setNotice({
+        text: "Cambios guardados. El estado administrativo no cambió.",
+        tone: "success",
+      });
     } catch (error) {
       setNotice({
-        text: error instanceof Error ? error.message : "Could not save. Try again.",
+        text: error instanceof Error ? error.message : "No se pudo guardar. Inténtalo de nuevo.",
         tone: "error",
       });
     } finally {
@@ -143,19 +124,15 @@ function Editor({ id }: { id: string }) {
   }
 
   return (
-    <AppShell backTo="/commerces" backLabel="My commerces">
+    <AppShell backTo={fromAdmin ? "/admin/applications" : "/commerces/mine"} backLabel={fromAdmin ? "Volver al panel" : "Mis comercios"}>
       <PageHeader
-        title={creating ? "Apply for a commerce" : "Edit commerce"}
-        description={
-          creating
-            ? "Submit the essential details first. You can add more branches while the application is under review."
-            : "Update your commercial data and branches. Editing never changes the administrative status."
-        }
+        title="Editar comercio"
+        description="Actualiza los datos de tu comercio y sus sucursales. Editar nunca cambia el estado administrativo."
         actions={record ? <StatusBadge status={record.status} /> : undefined}
       />
 
       {record?.reason ? (
-        <InlineAlert tone="error" title="Administrator feedback" className="mb-5">
+        <InlineAlert tone="error" title="Comentario del administrador" className="mb-5">
           {record.reason}
         </InlineAlert>
       ) : null}
@@ -168,9 +145,9 @@ function Editor({ id }: { id: string }) {
 
       {loading ? (
         <DetailSkeleton />
-      ) : !creating && !record ? (
-        <InlineAlert tone="error" title="Application unavailable">
-          Reload the page or return to your commerces.
+      ) : !record ? (
+        <InlineAlert tone="error" title="Comercio no disponible">
+          Recarga la página o vuelve a tus comercios.
         </InlineAlert>
       ) : (
         <form onSubmit={submit} aria-busy={busy} className="flex flex-col gap-5">
@@ -178,16 +155,16 @@ function Editor({ id }: { id: string }) {
             <Card>
               <CardHeader>
                 <CardTitle>
-                  <h2 className="font-semibold">Commerce details</h2>
+                  <h2 className="font-semibold">Datos del comercio</h2>
                 </CardTitle>
                 <CardDescription>
-                  WhatsApp is required and must include the country code.
+                  WhatsApp es obligatorio y debe incluir el código de país.
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <FieldGroup>
                   <Field>
-                    <FieldLabel htmlFor="commerce-name">Commercial name</FieldLabel>
+                    <FieldLabel htmlFor="commerce-name">Nombre comercial</FieldLabel>
                     <Input
                       id="commerce-name"
                       required
@@ -197,7 +174,7 @@ function Editor({ id }: { id: string }) {
                     />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor="commerce-whatsapp">Commerce WhatsApp</FieldLabel>
+                    <FieldLabel htmlFor="commerce-whatsapp">WhatsApp del comercio</FieldLabel>
                     <Input
                       id="commerce-whatsapp"
                       required
@@ -210,7 +187,7 @@ function Editor({ id }: { id: string }) {
                       onChange={(event) => setWhatsapp(event.target.value)}
                     />
                     <FieldDescription>
-                      Country code and digits only, for example +5491112345678.
+                      Solo código de país y dígitos, por ejemplo +5491112345678.
                     </FieldDescription>
                   </Field>
                 </FieldGroup>
@@ -223,21 +200,22 @@ function Editor({ id }: { id: string }) {
                   <CardHeader>
                     <div className="flex items-center justify-between gap-3">
                       <CardTitle>
-                        <h2 className="font-semibold">Branch {index + 1}</h2>
+                        <h2 className="font-semibold">Sucursal {index + 1}</h2>
                       </CardTitle>
                       <Badge variant={branch.active ? "outline" : "secondary"}>
-                        {branch.active ? "Active" : "Inactive"}
+                        {branch.active ? "Activa" : "Inactiva"}
                       </Badge>
                     </div>
                     <CardDescription>
-                      Existing branches are preserved. Deactivate a branch instead of deleting it.
+                      Las sucursales existentes se conservan. Desactiva una sucursal en lugar de
+                      eliminarla.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
                     <FieldGroup>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <Field>
-                          <FieldLabel htmlFor={`branch-${index}-name`}>Branch name</FieldLabel>
+                          <FieldLabel htmlFor={`branch-${index}-name`}>Nombre de la sucursal</FieldLabel>
                           <Input
                             id={`branch-${index}-name`}
                             required
@@ -249,7 +227,7 @@ function Editor({ id }: { id: string }) {
                           />
                         </Field>
                         <Field>
-                          <FieldLabel htmlFor={`branch-${index}-city`}>City</FieldLabel>
+                          <FieldLabel htmlFor={`branch-${index}-city`}>Ciudad</FieldLabel>
                           <Input
                             id={`branch-${index}-city`}
                             required
@@ -260,13 +238,14 @@ function Editor({ id }: { id: string }) {
                             }
                           />
                           <FieldDescription>
-                            Free text for this local trial. A normalized city list is pending.
+                            Texto libre para esta prueba local. Falta una lista normalizada de
+                            ciudades.
                           </FieldDescription>
                         </Field>
                       </div>
 
                       <Field>
-                        <FieldLabel htmlFor={`branch-${index}-mode`}>Service mode</FieldLabel>
+                        <FieldLabel htmlFor={`branch-${index}-mode`}>Modalidad de atención</FieldLabel>
                         <Select
                           value={branch.mode}
                           onValueChange={(value) =>
@@ -279,10 +258,10 @@ function Editor({ id }: { id: string }) {
                           <SelectContent>
                             <SelectGroup>
                               <SelectItem value="storefront">
-                                Storefront — public address required
+                                Local físico — requiere dirección pública
                               </SelectItem>
                               <SelectItem value="delivery">
-                                Delivery only — no private address required
+                                Solo envío — no requiere dirección privada
                               </SelectItem>
                             </SelectGroup>
                           </SelectContent>
@@ -292,8 +271,8 @@ function Editor({ id }: { id: string }) {
                       <Field>
                         <FieldLabel htmlFor={`branch-${index}-address`}>
                           {branch.mode === "storefront"
-                            ? "Public address"
-                            : "Public address (optional)"}
+                            ? "Dirección pública"
+                            : "Dirección pública (opcional)"}
                         </FieldLabel>
                         <Input
                           id={`branch-${index}-address`}
@@ -306,14 +285,14 @@ function Editor({ id }: { id: string }) {
                         />
                         <FieldDescription>
                           {branch.mode === "storefront"
-                            ? "Shown publicly with this branch."
-                            : "Do not enter a private home address."}
+                            ? "Se muestra públicamente con esta sucursal."
+                            : "No ingreses una dirección particular."}
                         </FieldDescription>
                       </Field>
 
                       <Field>
                         <FieldLabel htmlFor={`branch-${index}-whatsapp`}>
-                          Branch WhatsApp (optional)
+                          WhatsApp de la sucursal (opcional)
                         </FieldLabel>
                         <Input
                           id={`branch-${index}-whatsapp`}
@@ -327,8 +306,8 @@ function Editor({ id }: { id: string }) {
                         />
                         <FieldDescription>
                           {branch.whatsapp
-                            ? `Contact: ${branch.whatsapp}`
-                            : `Uses the commerce WhatsApp: ${whatsapp || "enter it above"}`}
+                            ? `Contacto: ${branch.whatsapp}`
+                            : `Usa el WhatsApp del comercio: ${whatsapp || "ingrésalo arriba"}`}
                         </FieldDescription>
                       </Field>
 
@@ -342,10 +321,10 @@ function Editor({ id }: { id: string }) {
                         />
                         <FieldContent>
                           <FieldLabel htmlFor={`branch-${index}-active`}>
-                            Active branch
+                            Sucursal activa
                           </FieldLabel>
                           <FieldDescription>
-                            Inactive branches do not offer availability.
+                            Las sucursales inactivas no ofrecen disponibilidad.
                           </FieldDescription>
                         </FieldContent>
                       </Field>
@@ -362,37 +341,34 @@ function Editor({ id }: { id: string }) {
               onClick={() => setBranches((current) => [...current, emptyBranch()])}
             >
               <MotionIcon icon={PlusIcon} motion="create" data-icon="inline-start" />
-              Add branch
+              Agregar sucursal
             </Button>
           </FieldSet>
 
           <Card>
             <CardFooter className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
-                {creating
-                  ? "The application stays pending until an administrator reviews it."
-                  : "If a save conflicts, reload before retrying. Unsaved edits are discarded."}
+                Si hay un conflicto al guardar, recarga antes de reintentar. Los cambios sin
+                guardar se descartan.
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                {!creating ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="group"
-                    disabled={busy}
-                    onClick={() => window.location.reload()}
-                  >
-                    <MotionIcon icon={RefreshCwIcon} motion="refresh" data-icon="inline-start" />
-                    Reload
-                  </Button>
-                ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="group"
+                  disabled={busy}
+                  onClick={() => window.location.reload()}
+                >
+                  <MotionIcon icon={RefreshCwIcon} motion="refresh" data-icon="inline-start" />
+                  Recargar
+                </Button>
                 <SubmitButton
                   pending={busy}
                   icon={SaveIcon}
                   motion="save"
-                  pendingLabel={creating ? "Submitting…" : "Saving…"}
+                  pendingLabel="Guardando…"
                 >
-                  {creating ? "Submit application" : "Save changes"}
+                  Guardar cambios
                 </SubmitButton>
               </div>
             </CardFooter>

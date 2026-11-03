@@ -21,6 +21,23 @@ export type Commerce = {
   owner?: { name: string; email: string };
 };
 
+export type CommerceRequestStatus = "received" | "resolved" | "discarded";
+
+export type CommerceRequest = {
+  id: string;
+  contactName: string;
+  commerceName: string;
+  email: string;
+  whatsapp: string;
+  city: string;
+  mode: Branch["mode"];
+  status: CommerceRequestStatus;
+  commerceId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  account: { id: string; name: string; email: string; role: string } | null;
+};
+
 export function commerceInput(commerce: Commerce) {
   return {
     name: commerce.name, whatsapp: commerce.whatsapp, version: commerce.version,

@@ -1,142 +1,101 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { PencilIcon, PlusIcon, RefreshCwIcon, StoreIcon } from "lucide-react";
+import { ArrowRightIcon, InboxIcon, PlusIcon, StoreIcon } from "lucide-react";
 import { AppShell } from "~/components/app-shell";
-import { EmptyState } from "~/components/empty-state";
 import { InlineAlert } from "~/components/inline-alert";
-import { ListSkeleton } from "~/components/loading";
 import { MotionIcon } from "~/components/motion-icon";
 import { PageHeader } from "~/components/page-header";
-import { StatusBadge } from "~/components/status-badge";
 import { Button } from "~/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
-import type { Commerce } from "~/lib/commerce";
-import { commerceRequest } from "~/lib/commerce-client";
+import type { Route } from "./+types/commerces";
+
+export function loader({ request }: Route.LoaderArgs) {
+  if (!import.meta.env.DEV || new URL(request.url).hostname !== "127.0.0.1")
+    throw new Response("No encontrado", { status: 404 });
+  return null;
+}
 
 export const headers = () => ({ "Cache-Control": "no-store" });
-export const meta = () => [{ title: "My commerces | Apple Marketplace" }];
+export const meta = () => [{ title: "Solicitar un comercio | iVytrina" }];
 
-export default function MyCommerces() {
-  const [commerces, setCommerces] = useState<Commerce[] | null>(null);
-  const [error, setError] = useState("");
-  const [reload, setReload] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setError("");
-    commerceRequest<Commerce[]>("/api/commerces", "GET", undefined, controller.signal)
-      .then(setCommerces)
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(cause.message);
-      });
-    return () => controller.abort();
-  }, [reload]);
-
-  const apply = (
-    <Button asChild className="group">
-      <Link to="/commerces/new">
-        <MotionIcon icon={PlusIcon} motion="create" data-icon="inline-start" />
-        Apply for a commerce
-      </Link>
-    </Button>
-  );
-
+export default function CommercesLanding() {
   return (
-    <AppShell>
+    <AppShell backTo="/" backLabel="Inicio">
       <PageHeader
-        title="My commerces"
-        description="Each commerce is reviewed independently. Pending and rejected applications are not public."
-        actions={apply}
+        title="Solicitar un comercio"
+        description="Contanos los datos básicos. Revisamos la solicitud, te contactamos y coordinamos el alta con vos. No necesitás una cuenta para enviarla."
+        actions={
+          <Button asChild className="group">
+            <Link to="/commerces/new">
+              <MotionIcon icon={PlusIcon} motion="create" data-icon="inline-start" />
+              Solicitar un comercio
+            </Link>
+          </Button>
+        }
       />
 
-      {error ? (
-        <div className="flex flex-col gap-3">
-          <InlineAlert tone="error" title="Could not load your commerces">
-            {error}
-          </InlineAlert>
-          <Button
-            type="button"
-            variant="outline"
-            className="group w-fit"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            <MotionIcon icon={RefreshCwIcon} motion="refresh" data-icon="inline-start" />
-            Try again
-          </Button>
-        </div>
-      ) : commerces === null ? (
-        <ListSkeleton />
-      ) : commerces.length === 0 ? (
-        <EmptyState
-          icon={StoreIcon}
-          title="No commerces yet"
-          description="Submit your first application. You can prepare branches while it is under review."
-          action={apply}
-        />
-      ) : (
-        <ul className="grid items-start gap-4 md:grid-cols-2">
-          {commerces.map((commerce) => {
-            const activeBranches = commerce.branches.filter((branch) => branch.active).length;
-            return (
-              <li key={commerce.id}>
-                <Card className="h-full">
-                  <CardHeader>
-                    <div className="flex items-start justify-between gap-3">
-                      <CardTitle className="text-lg">
-                        <h2 className="text-lg font-semibold tracking-tight">
-                          <Link
-                            to={`/commerces/${commerce.id}`}
-                            className="rounded-md underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
-                          >
-                            {commerce.name}
-                          </Link>
-                        </h2>
-                      </CardTitle>
-                      <StatusBadge status={commerce.status} />
-                    </div>
-                    <CardDescription>
-                      {commerce.branches.length} {commerce.branches.length === 1 ? "branch" : "branches"}
-                      {" · "}
-                      {activeBranches} active
-                    </CardDescription>
-                  </CardHeader>
-                  {commerce.reason ? (
-                    <CardContent>
-                      <InlineAlert tone="error" title="Administrator feedback">
-                        {commerce.reason}
-                      </InlineAlert>
-                    </CardContent>
-                  ) : null}
-                  <CardFooter className="justify-between gap-3">
-                    <span className="text-xs text-muted-foreground">
-                      {commerce.status === "approved"
-                        ? "Visible public data is not available yet."
-                        : "Not publicly visible."}
-                    </span>
-                    <Button asChild variant="outline" size="sm" className="group">
-                      <Link to={`/commerces/${commerce.id}`}>
-                        <MotionIcon icon={PencilIcon} motion="edit" data-icon="inline-start" />
-                        Edit
-                      </Link>
-                    </Button>
-                  </CardFooter>
-                </Card>
+      <div className="grid gap-4 md:grid-cols-[1.2fr_0.8fr]">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <StoreIcon aria-hidden="true" className="size-4 text-primary" />
+              <h2 className="text-base font-semibold tracking-tight">Cómo funciona</h2>
+            </CardTitle>
+            <CardDescription>
+              Una solicitud no crea el comercio ni publica datos. Es el primer paso del alta.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ol className="flex flex-col gap-3 text-sm">
+              <li className="flex gap-3">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-medium text-accent-foreground">1</span>
+                Completás el formulario con los datos básicos del comercio y tu contacto.
               </li>
-            );
-          })}
-        </ul>
-      )}
+              <li className="flex gap-3">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-medium text-accent-foreground">2</span>
+                Un administrador revisa la solicitud y se comunica con vos.
+              </li>
+              <li className="flex gap-3">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-medium text-accent-foreground">3</span>
+                Creás tu cuenta, confirmás el correo y el comercio queda asignado a tu usuario.
+              </li>
+            </ol>
+          </CardContent>
+        </Card>
 
-      <p className="mt-6 text-sm text-muted-foreground">
-        Local trial only. Public shop pages and product catalogues are not implemented yet.
-      </p>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <h2 className="text-base font-semibold tracking-tight">¿Ya tenés un comercio?</h2>
+            </CardTitle>
+            <CardDescription>
+              Iniciá sesión para ver y editar los comercios que tenés asignados.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <Button asChild variant="outline" className="group w-fit">
+              <Link to="/commerces/mine">
+                <MotionIcon icon={InboxIcon} motion="navigate" data-icon="inline-start" />
+                Ir a mis comercios
+                <MotionIcon icon={ArrowRightIcon} motion="navigate" data-icon="inline-end" />
+              </Link>
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Si todavía no tenés cuenta, podés crear una desde el inicio de sesión.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <InlineAlert tone="info" className="mt-6">
+        Vista de desarrollo local. Las solicitudes son privadas y el alta la confirma un
+        administrador; no hay publicación pública todavía.
+      </InlineAlert>
     </AppShell>
   );
 }
