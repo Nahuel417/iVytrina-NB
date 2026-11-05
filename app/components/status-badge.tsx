@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { BadgeCheckIcon, CircleXIcon, Clock3Icon } from "lucide-react";
+import { BadgeCheckIcon, CirclePauseIcon, CircleXIcon, Clock3Icon } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import type { Commerce } from "~/lib/commerce";
@@ -25,8 +25,22 @@ const statusConfig = {
   { label: string; icon: typeof Clock3Icon; className: string }
 >;
 
-export function StatusBadge({ status, className }: { status: Commerce["status"]; className?: string }) {
-  const config = statusConfig[status];
+const suspendedConfig = {
+  label: "Suspendido",
+  icon: CirclePauseIcon,
+  className: "border-warning/25 bg-warning/5 text-warning",
+};
+
+export function StatusBadge({
+  status,
+  suspended = false,
+  className,
+}: {
+  status: Commerce["status"];
+  suspended?: boolean;
+  className?: string;
+}) {
+  const config = suspended ? suspendedConfig : statusConfig[status];
   const Icon = config.icon;
   return (
     <Badge variant="outline" className={cn("gap-1.5 font-medium", config.className, className)}>

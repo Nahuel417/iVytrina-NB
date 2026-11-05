@@ -112,13 +112,15 @@ pnpm run dev
 5. Al confirmar, el comercio queda **aprobado** y asignado, la solicitud pasa a **Resuelta** y la cuenta pasa a `owner` si era `user`. El dueño lo ve en `/commerces/mine` y puede editarlo.
 6. Las solicitudes se pueden **Descartar** y **Reabrir**; una resuelta no se puede volver a convertir. El superadmin puede editar cualquier comercio desde `/admin/applications`; cada edición administrativa queda registrada sin cambiar propietario ni estado.
 
-`commerce:setup` crea las tablas e índices nuevos en D1 local (comercios, sucursales, historial administrativo, auditoría de ediciones, solicitudes y su historial); es repetible y no altera cuentas ni registros existentes. Debe ejecutarse después de `auth:setup`. No acepta operaciones remotas. No borres `.wrangler/` como forma de actualizar el esquema: contiene tus cuentas y datos locales.
+`commerce:setup` crea las tablas e índices nuevos en D1 local (comercios, sucursales, historial administrativo, auditoría de ediciones, suspensión, solicitudes y su historial); es repetible, agrega solo columnas faltantes y no altera cuentas ni registros existentes. Debe ejecutarse después de `auth:setup`. No acepta operaciones remotas. No borres `.wrangler/` como forma de actualizar el esquema: contiene tus cuentas y datos locales.
 
 Datos validados: nombres y ciudad hasta 120 caracteres, dirección hasta 240, motivo hasta 1000; WhatsApp con código de país y 7–15 dígitos sin espacios; solicitud JSON hasta 32 KiB. La solicitud pública valida correo, teléfono y campos permitidos. Las escrituras privadas verifican sesión, rol, propiedad y origen en el servidor. Las decisiones administrativas registran actor, acción, motivo y fecha; las versiones y escrituras en lote evitan decisiones obsoletas o cambios parciales. El alta y la resolución de la solicitud se confirman en un mismo lote transaccional.
 
 Las pruebas usan bases temporales aisladas. La caché de Vite vive en `.wrangler/vite-cache` de cada copia, no en el `node_modules` compartido: así varios servidores de prueba no sobrescriben sus dependencias optimizadas.
 
-La ciudad es texto solo para estas pruebas: provincia y lista normalizada siguen pendientes. No hay fichas públicas, catálogo/productos, suspensión/bloqueo ni diseño visual definitivo en este incremento. Las pantallas y APIs de comercios están deshabilitadas en preview/producción. No declarar M1/M8 completos.
+`pnpm test` ejecuta regresiones HTTP/SSR, de autenticación y comercios. `pnpm test:e2e` ejecuta la aceptación real con Playwright sobre Edge en una copia temporal, incluyendo dos pestañas, conflicto de versión, perfil y suspensión. No usa la base del desarrollador ni requiere descargar un navegador si Edge está instalado.
+
+La ciudad es texto solo para estas pruebas: provincia y lista normalizada siguen pendientes. Ya existen perfil local (descripción, teléfono y redes) y suspensión administrativa con auditoría; logo en R2, bloqueo y fichas públicas siguen pendientes. Las pantallas y APIs de comercios están deshabilitadas en preview/producción. No declarar M1/M8 completos.
 
 ### Sistema visual local
 La interfaz usa Tailwind v4, shadcn/ui y componentes compartidos en `app/components/`; los tokens viven en `app/app.css`. La identidad aprobada es **Soft Graphite**: fondo `#EEF0F2`, superficie `#F9FAFB`, grafito `#25282D` y texto secundario `#606670`. Los estados usan success, warning, destructive e info con fondos suaves; el grafito sigue siendo el color de acción. Inputs con borde accesible y foco sólido; sin modo oscuro.
@@ -132,4 +134,4 @@ Reglas para pantallas nuevas:
 - Revisar móvil, teclado, foco visible y estados vacíos/error. Ver `docs/06-diseno-ui.md`.
 
 ## Próximo paso
-Validar manualmente los recorridos locales en navegador —incluyendo el nuevo sistema visual a ancho móvil— y definir la siguiente parte de fundamentos (catálogo maestro y restricciones administrativas). Correo/Google reales, autenticación e importaciones bajo cuotas gratuitas y validación del runner Windows siguen pendientes. Consultar `docs/05-decisiones-y-pendientes.md`.
+Continuar con el catálogo maestro Apple (M2) sobre el cierre local de M1. Google, correo real, logo en R2, provincia/ciudad normalizadas, bloqueo y antiabuso de infraestructura siguen pendientes antes de producción. Consultar `docs/05-decisiones-y-pendientes.md`.

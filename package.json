@@ -14,6 +14,7 @@
     "cf-typegen": "wrangler types --env-interface CloudflareEnv worker-configuration.d.ts",
     "typecheck": "pnpm run cf-typegen && react-router typegen && tsc --noEmit",
     "test": "node --test tests/package-manager.test.mjs tests/smoke.test.mjs tests/auth.test.mjs tests/commerces.test.mjs",
+    "test:e2e": "node --test tests/e2e/m1.test.mjs",
     "auth:setup": "node --experimental-strip-types scripts/local-auth.mjs setup",
     "auth:admin": "node --experimental-strip-types scripts/local-auth.mjs create-admin",
     "auth:clear-mail": "node --experimental-strip-types scripts/local-auth.mjs clear-mail",
@@ -35,6 +36,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.65.0",
+    "@playwright/test": "1.64.1",
     "@react-router/dev": "8.5.0",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "22.19.0",

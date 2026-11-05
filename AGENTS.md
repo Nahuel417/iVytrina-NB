@@ -54,7 +54,7 @@ R2 y shadcn/ui están elegidos, pero eso no significa que estén configurados. N
 | `pnpm auth:clear-mail` | Borra mensajes de prueba locales; no usuarios. |
 | `pnpm audit` | Informa vulnerabilidades conocidas; no garantiza seguridad absoluta. |
 
-Comprobar scripts nuevamente antes de usarlos. Actualmente no existen `lint`, `test:e2e`, `test:e2e:types` ni `test:e2e:production`; no inventar ejecuciones ni instalar herramientas para agregarlos sin autorización.
+Comprobar scripts nuevamente antes de usarlos. Actualmente existen `test` y `test:e2e` (Playwright sobre Edge, con datos aislados); no existen `lint`, `test:e2e:types` ni `test:e2e:production`. No inventar ejecuciones ni instalar herramientas adicionales sin autorización.
 
 ## Seguridad y persistencia
 - Reutilizar la capa del servidor y los helpers existentes, especialmente `createLocalAuth`/sesión y las reglas de comercios. Los componentes no acceden directamente a D1 ni almacenan una copia de la base en localStorage.
@@ -83,7 +83,7 @@ Comprobar scripts nuevamente antes de usarlos. Actualmente no existen `lint`, `t
 
 ## Pruebas de aceptación y verificación
 - Ante un fallo reportado, reproducirlo primero. Para cambios deterministas con un ejecutor adecuado, agregar la regresión y observar RED antes de implementar GREEN; comprobar el comportamiento previo de los caminos compartidos que se toquen.
-- Reutilizar las pruebas y fixtures existentes. Si se incorpora `tests/e2e`, leer primero `tests/README.md` y la configuración Playwright que exista; no crear una configuración paralela ni usar perfiles reales. Su ausencia actual no es autorización para instalar Playwright.
+- Reutilizar las pruebas y fixtures existentes. La aceptación E2E vive en `tests/e2e` y usa Playwright con Edge y datos temporales aislados; no crear una configuración paralela ni usar perfiles reales.
 - Probar el comportamiento por la interfaz pública y, para UI, en un navegador real: completar acciones, recargar y verificar persistencia. Cubrir errores, listas vacías y escrituras/importaciones rechazadas; conservar capturas/trazas de fallos en ubicaciones de prueba ignoradas y sin secretos.
 - Ante una escritura rechazada, comprobar que los datos almacenados permanecen intactos. Medir igualdad de bytes cuando corresponda; para D1 distinguir filas/datos de metadatos variables y archivos WAL. No llamar “bytes sin cambios” a una comparación solo lógica ni incluir duraciones del motor en comparaciones de filas.
 - Para estado compartido, extender pruebas de dos pestañas en el **mismo contexto**, incluyendo confirmaciones obsoletas, doble envío y efectos duplicados. Las carreras HTTP son complementarias, no equivalentes a probar la coordinación de la UI en dos pestañas.

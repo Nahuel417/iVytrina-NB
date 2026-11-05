@@ -28,6 +28,7 @@ import {
   FieldSet,
 } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { Textarea } from "~/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -64,6 +65,9 @@ function Editor({ id }: { id: string }) {
   const [record, setRecord] = useState<Commerce | null>(null);
   const [name, setName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
+  const [description, setDescription] = useState("");
+  const [phone, setPhone] = useState("");
+  const [social, setSocial] = useState("");
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -73,6 +77,9 @@ function Editor({ id }: { id: string }) {
     setRecord(data);
     setName(data.name);
     setWhatsapp(data.whatsapp);
+    setDescription(data.description);
+    setPhone(data.phone);
+    setSocial(data.social);
     setBranches(data.branches);
   }
 
@@ -106,7 +113,7 @@ function Editor({ id }: { id: string }) {
       const data = await commerceRequest<Commerce>(
         `/api/commerces/${id}`,
         "PUT",
-        commerceInput({ ...record!, name, whatsapp, branches }),
+        commerceInput({ ...record!, name, whatsapp, description, phone, social, branches }),
       );
       load(data);
       setNotice({
@@ -128,12 +135,17 @@ function Editor({ id }: { id: string }) {
       <PageHeader
         title="Editar comercio"
         description="Actualiza los datos de tu comercio y sus sucursales. Editar nunca cambia el estado administrativo."
-        actions={record ? <StatusBadge status={record.status} /> : undefined}
+        actions={record ? <StatusBadge status={record.status} suspended={record.suspended} /> : undefined}
       />
 
       {record?.reason ? (
         <InlineAlert tone="error" title="Comentario del administrador" className="mb-5">
           {record.reason}
+        </InlineAlert>
+      ) : null}
+      {record?.suspended ? (
+        <InlineAlert tone="warning" title="Comercio suspendido" className="mb-5">
+          {record.suspensionReason || "Un administrador suspendió la presencia pública de este comercio."}
         </InlineAlert>
       ) : null}
 
@@ -188,6 +200,46 @@ function Editor({ id }: { id: string }) {
                     />
                     <FieldDescription>
                       Solo código de país y dígitos, por ejemplo +5491112345678.
+                    </FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="commerce-description">Descripción</FieldLabel>
+                    <Textarea
+                      id="commerce-description"
+                      maxLength={1000}
+                      value={description}
+                      onChange={(event) => setDescription(event.target.value)}
+                    />
+                    <FieldDescription>
+                      Texto breve para presentar el comercio. Opcional.
+                    </FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="commerce-phone">Teléfono</FieldLabel>
+                    <Input
+                      id="commerce-phone"
+                      type="tel"
+                      inputMode="tel"
+                      placeholder="+5491112345678"
+                      pattern="\+?[1-9][0-9]{6,14}"
+                      value={phone}
+                      onChange={(event) => setPhone(event.target.value)}
+                    />
+                    <FieldDescription>
+                      Opcional. Si se completa, usa código de país y dígitos.
+                    </FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="commerce-social">Redes o sitio</FieldLabel>
+                    <Input
+                      id="commerce-social"
+                      maxLength={240}
+                      placeholder="https://instagram.com/tu-comercio"
+                      value={social}
+                      onChange={(event) => setSocial(event.target.value)}
+                    />
+                    <FieldDescription>
+                      Opcional. Un enlace o usuario público.
                     </FieldDescription>
                   </Field>
                 </FieldGroup>
