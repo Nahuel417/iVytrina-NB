@@ -25,7 +25,7 @@
 
 ### Cierre local M1: seguridad, perfil y suspensión
 - El `POST /api/commerces` heredado quedó cerrado: el único alta válida es solicitud anónima → cuenta con correo verificado → alta asistida. Las APIs de comercios exigen sesión con correo confirmado y mismo origen; el alta directa responde 405.
-- Se incorporó Playwright como dependencia de desarrollo y una aceptación aislada en Edge que cubre aprobación, dos pestañas, conflicto de versión, edición de perfil y suspensión/reactivación. El comando es `pnpm test:e2e`.
+- Se incorporó Playwright como dependencia de desarrollo y una aceptación aislada en Edge que cubre el recorrido público completo (solicitud anónima → registro → confirmación en el buzón local → alta asistida → edición y persistencia), permisos, recuperación de contraseña, aprobación, dos pestañas, conflicto de versión, edición de perfil y suspensión/reactivación. El comando es `pnpm test:e2e`.
 - El perfil suma descripción, teléfono y redes editables por el propietario. La suspensión es un estado operativo separado de la aprobación (`suspended`), con motivo e historial en `commerce_suspension`; no cambia el estado administrativo ni permite que una edición la levante.
 - La migración local es aditiva: `pnpm commerce:setup` agrega columnas y tablas faltantes sin borrar cuentas ni comercios. Provincia/ciudad normalizadas, logo en R2, Google, correo real y antiabuso de infraestructura siguen pendientes.
 - M1 continúa parcial: este cierre es local y no acredita las integraciones externas ni un despliegue productivo.

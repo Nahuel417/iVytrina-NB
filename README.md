@@ -118,7 +118,7 @@ Datos validados: nombres y ciudad hasta 120 caracteres, dirección hasta 240, mo
 
 Las pruebas usan bases temporales aisladas. La caché de Vite vive en `.wrangler/vite-cache` de cada copia, no en el `node_modules` compartido: así varios servidores de prueba no sobrescriben sus dependencias optimizadas.
 
-`pnpm test` ejecuta regresiones HTTP/SSR, de autenticación y comercios. `pnpm test:e2e` ejecuta la aceptación real con Playwright sobre Edge en una copia temporal, incluyendo dos pestañas, conflicto de versión, perfil y suspensión. No usa la base del desarrollador ni requiere descargar un navegador si Edge está instalado.
+`pnpm test` ejecuta regresiones HTTP/SSR, de autenticación y comercios. `pnpm test:e2e` ejecuta la aceptación real con Playwright sobre Edge en una copia temporal: solicitud pública, registro, confirmación en el buzón local, alta asistida, edición y persistencia del dueño, permisos, recuperación, dos pestañas, conflicto de versión, perfil y suspensión. No usa la base del desarrollador ni requiere descargar un navegador si Edge está instalado.
 
 La ciudad es texto solo para estas pruebas: provincia y lista normalizada siguen pendientes. Ya existen perfil local (descripción, teléfono y redes) y suspensión administrativa con auditoría; logo en R2, bloqueo y fichas públicas siguen pendientes. Las pantallas y APIs de comercios están deshabilitadas en preview/producción. No declarar M1/M8 completos.
 
