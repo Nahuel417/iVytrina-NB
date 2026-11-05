@@ -3,7 +3,13 @@ CREATE TABLE IF NOT EXISTS commerce (
   owner_id TEXT NOT NULL REFERENCES user(id),
   name TEXT NOT NULL,
   whatsapp TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  social TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
+  suspended INTEGER NOT NULL DEFAULT 0 CHECK (suspended IN (0, 1)),
+  suspension_reason TEXT NOT NULL DEFAULT '',
+  suspended_at INTEGER,
   reason TEXT NOT NULL DEFAULT '',
   version INTEGER NOT NULL DEFAULT 1,
   write_token TEXT NOT NULL,
@@ -32,6 +38,15 @@ CREATE TABLE IF NOT EXISTS commerce_action (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS commerce_action_commerce ON commerce_action(commerce_id);
+CREATE TABLE IF NOT EXISTS commerce_suspension (
+  id TEXT PRIMARY KEY,
+  commerce_id TEXT NOT NULL REFERENCES commerce(id),
+  actor_id TEXT NOT NULL REFERENCES user(id),
+  action TEXT NOT NULL CHECK (action IN ('suspend', 'reactivate')),
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS commerce_suspension_commerce ON commerce_suspension(commerce_id);
 CREATE TABLE IF NOT EXISTS commerce_edit (
   id TEXT PRIMARY KEY,
   commerce_id TEXT NOT NULL REFERENCES commerce(id),

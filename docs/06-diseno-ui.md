@@ -51,7 +51,7 @@ Todo el copy visible está en español neutro: pantallas, estados vacíos, error
 |---|---|
 | `AppShell` | Encabezado, marca, ancho de página, enlace de vuelta y pie local |
 | `PageHeader` | Título, descripción y acciones de la pantalla |
-| `StatusBadge` | Único mapa de `pending` / `approved` / `rejected` |
+| `StatusBadge` | Único mapa de `pending` / `approved` / `rejected` y del estado operativo `suspended` |
 | `EmptyState` | Listas vacías con icono, explicación y acción |
 | `InlineAlert` | Avisos informativos, éxito, advertencia y error; rol y `aria-live` |
 | `SubmitButton` | Botón de envío con icono, spinner, bloqueo y `aria-busy` |
@@ -66,7 +66,7 @@ Las primitivas viven en `app/components/ui/` y son código propio editable. Las 
 |---|---|
 | Primera carga de una lista | `ListSkeleton` con la forma del contenido |
 | Primera carga de un formulario existente | `DetailSkeleton` |
-| Guardar, aprobar, rechazar, reabrir, recargar | Spinner dentro del botón y controles bloqueados |
+| Guardar, aprobar, rechazar, reabrir, suspender, reactivar, recargar | Spinner dentro del botón y controles bloqueados |
 | Acción sobre una tarjeta administrativa | Bloquear solo esa tarjeta |
 | Operación terminada | Retirar el spinner y mostrar el resultado persistido |
 
@@ -90,5 +90,6 @@ Duración 150–250 ms, solo `transform` y `opacity`. En reposo no hay movimient
 ## Alcance y pendientes
 - Las pantallas siguen habilitadas solo en desarrollo sobre `127.0.0.1`; el rediseño no las publica.
 - No se implementaron catálogo, fichas públicas, navegación inferior ni tema oscuro.
+- El perfil local incluye descripción, teléfono, redes y suspensión; el logo en R2 y las integraciones externas siguen pendientes.
 - La identidad aprobada es **Soft Graphite**; el logo, la marca definitiva y la iconografía siguen pendientes.
-- La validación visual en navegador y la aprobación de una identidad de marca definitiva siguen pendientes.
+- La aceptación E2E cubre los flujos críticos; la revisión visual sistemática en 1024 px, `prefers-reduced-motion` y la identidad de marca definitiva siguen pendientes.

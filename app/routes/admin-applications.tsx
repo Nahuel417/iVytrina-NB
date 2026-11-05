@@ -4,7 +4,9 @@ import {
   CheckIcon,
   ChevronDownIcon,
   InboxIcon,
+  PauseIcon,
   PencilIcon,
+  PlayIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   XIcon,
@@ -41,7 +43,7 @@ import { commerceRequest } from "~/lib/commerce-client";
 export const headers = () => ({ "Cache-Control": "no-store" });
 export const meta = () => [{ title: "Comercios | Administración | iVytrina" }];
 
-type Action = "approve" | "reject" | "reopen";
+type Action = "approve" | "reject" | "reopen" | "suspend" | "reactivate";
 
 const decisionStatus = {
   pending: "pendiente",
@@ -53,6 +55,8 @@ const actionLabels: Record<string, string> = {
   approve: "Aprobación",
   reject: "Rechazo",
   reopen: "Reapertura",
+  suspend: "Suspensión",
+  reactivate: "Reactivación",
 };
 
 export default function AdminApplications() {
@@ -103,7 +107,9 @@ export default function AdminApplications() {
         "POST",
         {
           version: record.version,
-          ...(action === "reject" ? { reason: reasons[record.id] || "" } : {}),
+          ...(action === "reject" || action === "suspend"
+            ? { reason: reasons[record.id] || "" }
+            : {}),
         },
       );
       setRecords((current) =>
@@ -111,7 +117,12 @@ export default function AdminApplications() {
       );
       setReasons((current) => ({ ...current, [record.id]: "" }));
       setNotice({
-        text: `Solicitud actualizada: ${updated.name} quedó ${decisionStatus[updated.status]}.`,
+        text:
+          action === "suspend"
+            ? `${updated.name} quedó suspendido.`
+            : action === "reactivate"
+              ? `${updated.name} quedó reactivado.`
+              : `Solicitud actualizada: ${updated.name} quedó ${decisionStatus[updated.status]}.`,
         tone: "success",
       });
     } catch (cause) {
@@ -189,7 +200,7 @@ export default function AdminApplications() {
                           · WhatsApp {record.whatsapp}
                         </CardDescription>
                       </div>
-                      <StatusBadge status={record.status} />
+                      <StatusBadge status={record.status} suspended={record.suspended} />
                       <Button asChild variant="outline" size="sm" className="group">
                         <Link to={`/commerces/${record.id}?from=admin`}>
                           <MotionIcon icon={PencilIcon} motion="edit" data-icon="inline-start" />
@@ -202,6 +213,11 @@ export default function AdminApplications() {
                     {record.reason ? (
                       <InlineAlert tone="error" title="Motivo del rechazo">
                         {record.reason}
+                      </InlineAlert>
+                    ) : null}
+                    {record.suspended && record.suspensionReason ? (
+                      <InlineAlert tone="warning" title="Motivo de la suspensión">
+                        {record.suspensionReason}
                       </InlineAlert>
                     ) : null}
 
@@ -304,6 +320,59 @@ export default function AdminApplications() {
                         Reabrir {record.name}
                       </SubmitButton>
                     </CardFooter>
+                  ) : record.status === "approved" && record.suspended ? (
+                    <CardFooter>
+                      <SubmitButton
+                        type="button"
+                        pending={pendingAction === "reactivate"}
+                        icon={PlayIcon}
+                        motion="reopen"
+                        variant="outline"
+                        pendingLabel="Reactivando…"
+                        onClick={() => void decide(record, "reactivate")}
+                      >
+                        Reactivar {record.name}
+                      </SubmitButton>
+                    </CardFooter>
+                  ) : record.status === "approved" ? (
+                    <CardFooter className="flex-col items-stretch gap-3">
+                      <Separator />
+                      <form
+                        className="flex flex-col gap-3"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void decide(record, "suspend");
+                        }}
+                      >
+                        <Field>
+                          <FieldLabel htmlFor={`suspend-reason-${record.id}`}>
+                            Motivo de la suspensión de {record.name}
+                          </FieldLabel>
+                          <Textarea
+                            id={`suspend-reason-${record.id}`}
+                            required
+                            maxLength={1000}
+                            value={reasons[record.id] || ""}
+                            onChange={(event) =>
+                              setReasons((current) => ({
+                                ...current,
+                                [record.id]: event.target.value,
+                              }))
+                            }
+                          />
+                        </Field>
+                        <SubmitButton
+                          pending={pendingAction === "suspend"}
+                          icon={PauseIcon}
+                          motion="reject"
+                          variant="outline"
+                          className="w-fit"
+                          pendingLabel="Suspendiendo…"
+                        >
+                          Suspender {record.name}
+                        </SubmitButton>
+                      </form>
+                    </CardFooter>
                   ) : null}
 
                   <CardFooter className="flex-col items-stretch">
@@ -323,6 +392,12 @@ export default function AdminApplications() {
                         ) : (
                           <li>Todavía no hay acciones administrativas registradas.</li>
                         )}
+                        {record.suspensions?.map((action) => (
+                          <li key={action.id}>
+                            {actionLabels[action.action] ?? action.action}
+                            {action.reason ? `: ${action.reason}` : ""} — responsable: {action.actorId}
+                          </li>
+                        ))}
                       </ul>
                     </details>
                   </CardFooter>

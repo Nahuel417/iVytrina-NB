@@ -96,8 +96,12 @@ export default function LocalAccount() {
 
   useEffect(() => {
     fetch("/api/auth/get-session")
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => setSession(data as Session))
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const data = (await response.json()) as Session;
+        return data?.user ? data : null;
+      })
+      .then(setSession)
       .catch(() => setSession(null))
       .finally(() => setSessionLoaded(true));
   }, []);
@@ -153,7 +157,8 @@ export default function LocalAccount() {
       } else {
         await call("sign-in/email", { email, password });
         const response = await fetch("/api/auth/get-session");
-        setSession(await response.json());
+        const payload = response.ok ? ((await response.json()) as Session) : null;
+        setSession(payload?.user ? payload : null);
         const next = new URLSearchParams(window.location.search).get("next");
         if (next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\")) {
           window.location.assign(next);

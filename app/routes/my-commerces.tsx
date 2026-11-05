@@ -99,7 +99,7 @@ export default function MyCommerces() {
                           </Link>
                         </h2>
                       </CardTitle>
-                      <StatusBadge status={commerce.status} />
+                      <StatusBadge status={commerce.status} suspended={commerce.suspended} />
                     </div>
                     <CardDescription>
                       {commerce.branches.length}{" "}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cp, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
@@ -24,7 +24,8 @@ test("local commerce applications isolate owners and enforce audited approval tr
       assert.equal(result.status, 0, result.stderr);
     }
     await writeFile(join(scratch, "seed.mjs"), `
-      import {readFile} from 'node:fs/promises';
+      import {readFile, writeFile} from 'node:fs/promises';
+      import {randomUUID} from 'node:crypto';
       import {getPlatformProxy} from 'wrangler';
       import {createLocalAuth} from './workers/auth.ts';
       import {createInitialAdmin} from './scripts/initial-admin.mjs';
@@ -38,10 +39,28 @@ test("local commerce applications isolate owners and enforce audited approval tr
           const user=await auth.api.signUpEmail({body:{name,email:name+'@example.test',password:'Commerce-test-password-829!'}});
           await db.prepare('UPDATE user SET emailVerified = 1 WHERE id = ?').bind(user.user.id).run();
         }
+        const alice=await db.prepare("SELECT id FROM user WHERE email = 'alice@example.test'").first();
+        const commerceId=randomUUID();
+        const token=randomUUID();
+        const now=Date.now();
+        await db.batch([
+          db.prepare("INSERT INTO commerce (id, owner_id, name, whatsapp, status, version, write_token, created_at) VALUES (?, ?, 'Apple Shop', '+5491112345678', 'pending', 1, ?, ?)").bind(commerceId, alice.id, token, now),
+          db.prepare("INSERT INTO branch (id, commerce_id, name, city, mode, address, whatsapp, active, created_at) SELECT ?, id, 'Main branch', 'Test City', 'storefront', '123 Test Street', '', 1, ? FROM commerce WHERE id = ? AND write_token = ?").bind(randomUUID(), now, commerceId, token),
+        ]);
+        await writeFile('seed-commerce.json', JSON.stringify({commerceId}));
       } finally {await platform.dispose();}
     `);
     const seeded = run("seed.mjs");
     assert.equal(seeded.status, 0, seeded.stderr);
+    const seededCommerce = JSON.parse(await readFile(join(scratch, "seed-commerce.json"), "utf8"));
+    await writeFile(join(scratch, "set-verified.mjs"), `
+      import {getPlatformProxy} from 'wrangler';
+      const [email, verified] = process.argv.slice(2);
+      const platform=await getPlatformProxy({configPath:'wrangler.jsonc',remoteBindings:false});
+      try {
+        await platform.env.DB.prepare("UPDATE user SET emailVerified = ? WHERE email = ?").bind(Number(verified), email).run();
+      } finally {await platform.dispose();}
+    `);
     const socket = createServer();
     await new Promise((resolve) => socket.listen(0, "127.0.0.1", resolve));
     const port = socket.address().port;
@@ -68,6 +87,9 @@ test("local commerce applications isolate owners and enforce audited approval tr
       assert.equal(response.status, 200);
       cookies[name] = response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
     }
+    assert.equal(run("set-verified.mjs", "alice@example.test", "0").status, 0);
+    assert.equal((await request("/api/commerces", cookies.alice)).status, 403, "Unverified sessions must not reach commerce APIs");
+    assert.equal(run("set-verified.mjs", "alice@example.test", "1").status, 0);
     assert.equal((await request("/api/commerces")).status, 401);
     const publicLanding = await fetch(`${origin}/commerces`, { redirect: "manual" });
     assert.equal(publicLanding.status, 200);
@@ -124,21 +146,20 @@ test("local commerce applications isolate owners and enforce audited approval tr
     assert.equal((await request(`/api/admin/requests/${secondId}/reopen`, cookies.admin, "POST")).status, 200);
     assert.equal((await request("/api/admin/requests", cookies.admin).then((response) => response.json())).find((item) => item.id === secondId).status, "received");
 
-    const invalid = await request("/api/commerces", cookies.alice, "POST", { ...input, branches: [{ ...branch, address: "" }] });
-    assert.equal(invalid.status, 400);
-    assert.equal((await request("/api/commerces", cookies.alice).then((response) => response.json())).length, 0);
-    const created = await request("/api/commerces", cookies.alice, "POST", input);
-    assert.equal(created.status, 201);
-    let commerce = await created.json();
+    assert.equal((await request("/api/commerces", cookies.alice, "POST", input)).status, 405, "Direct commerce creation must stay closed");
+    assert.equal((await request("/api/commerces", cookies.alice).then((response) => response.json())).length, 1);
+    let commerce = await request(`/api/commerces/${seededCommerce.commerceId}`, cookies.alice).then((response) => response.json());
     const id = commerce.id;
+    assert.equal(id, seededCommerce.commerceId);
     assert.equal(commerce.status, "pending");
-    assert.equal(commerce.branches[0].effectiveWhatsapp, input.whatsapp);
+    assert.equal(commerce.branches[0].effectiveWhatsapp, "+5491112345678");
     const anonymousEditor = await fetch(`${origin}/commerces/${id}`, { redirect: "manual" });
     assert.equal(anonymousEditor.status, 303);
     assert.equal(anonymousEditor.headers.get("location").startsWith(`${origin}/auth/login`), true);
     assert.equal((await request(`/api/commerces/${id}`, cookies.bob)).status, 404);
     assert.equal((await request(`/api/commerces/${id}`, cookies.bob, "PUT", { ...input, version: commerce.version })).status, 404);
-    const ownerInput = (record) => ({ name: record.name, whatsapp: record.whatsapp, version: record.version,
+    const ownerInput = (record) => ({ name: record.name, whatsapp: record.whatsapp, description: record.description,
+      phone: record.phone, social: record.social, version: record.version,
       branches: record.branches.map(({ id, name, city, mode, address, whatsapp, active }) => ({ id, name, city, mode, address, whatsapp, active })) });
     const snapshot = async () => request("/api/admin/applications", cookies.admin).then((response) => response.json());
     async function unchanged(action, status) {
@@ -158,10 +179,9 @@ test("local commerce applications isolate owners and enforce audited approval tr
     assert.equal(commerce.status, "pending");
     await unchanged(() => request(`/api/commerces/${id}`, cookies.alice, "PUT", prepared), 409);
     await unchanged(() => request(`/api/commerces/${id}`, cookies.alice, "PUT", { ...ownerInput(commerce), branches: [ownerInput(commerce).branches[0]] }), 400);
-    const other = await request("/api/commerces", cookies.bob, "POST", { ...input, branches: [{ ...branch, mode: "delivery", address: "" }] }).then((response) => response.json());
-    assert.notEqual(other.id, id, "Duplicate names must get independent identifiers");
+    assert.notEqual(bobCommerce.id, id, "Different intakes must get independent identifiers");
     const foreign = ownerInput(commerce);
-    foreign.branches[0].id = other.branches[0].id;
+    foreign.branches[0].id = bobCommerce.branches[0].id;
     await unchanged(() => request(`/api/commerces/${id}`, cookies.alice, "PUT", foreign), 400);
     await unchanged(() => request(`/api/admin/applications/${id}/approve`, cookies.alice, "POST", { version: commerce.version }), 403);
     await unchanged(() => request(`/api/admin/applications/${id}/reject`, cookies.admin, "POST", { version: commerce.version, reason: "" }), 400);
@@ -190,15 +210,40 @@ test("local commerce applications isolate owners and enforce audited approval tr
     }
     const editApproved = ownerInput(commerce);
     editApproved.name = "Approved Shop Updated";
+    editApproved.description = "Perfil público de prueba";
+    editApproved.phone = "+5491198765432";
+    editApproved.social = "https://example.test/shop";
     editApproved.branches[0] = { ...editApproved.branches[0], name: "Updated Main Branch", city: "Updated City", address: "456 Updated Street", active: false };
     commerce = await request(`/api/commerces/${id}`, cookies.alice, "PUT", editApproved).then((response) => response.json());
     assert.equal(commerce.status, "approved");
     assert.equal(commerce.branches.length, 2);
     assert.equal(commerce.branches[0].active, false);
     assert.equal(commerce.name, "Approved Shop Updated");
+    assert.equal(commerce.description, "Perfil público de prueba");
+    assert.equal(commerce.phone, "+5491198765432");
+    assert.equal(commerce.social, "https://example.test/shop");
     assert.equal(commerce.branches[0].name, "Updated Main Branch");
     assert.equal(commerce.branches[0].city, "Updated City");
     assert.equal(commerce.branches[0].address, "456 Updated Street");
+    const suspended = await request(`/api/admin/applications/${id}/suspend`, cookies.admin, "POST", {
+      version: commerce.version,
+      reason: "Incumplimiento de prueba",
+    });
+    assert.equal(suspended.status, 200);
+    commerce = await suspended.json();
+    assert.equal(commerce.suspended, true);
+    assert.equal(commerce.suspensionReason, "Incumplimiento de prueba");
+    assert.equal((await request(`/api/admin/applications/${id}/suspend`, cookies.admin, "POST", {
+      version: commerce.version,
+      reason: "Duplicada",
+    })).status, 409);
+    assert.equal((await request(`/api/commerces/${id}`, cookies.alice).then((response) => response.json())).suspended, true);
+    const reactivated = await request(`/api/admin/applications/${id}/reactivate`, cookies.admin, "POST", {
+      version: commerce.version,
+    });
+    assert.equal(reactivated.status, 200);
+    commerce = await reactivated.json();
+    assert.equal(commerce.suspended, false);
     const all = await snapshot();
     const audited = all.find((record) => record.id === id);
     assert.equal(audited.owner?.email, "alice@example.test");
@@ -206,11 +251,10 @@ test("local commerce applications isolate owners and enforce audited approval tr
     assert.ok(audited.actions.some((action) => action.action === "reject"));
     assert.ok(audited.actions.some((action) => action.action === "reopen"));
     assert.equal(audited.actions.filter((action) => action.action === "approve").length, 1);
+    assert.ok(audited.suspensions?.some((action) => action.action === "suspend"));
+    assert.ok(audited.suspensions?.some((action) => action.action === "reactivate"));
     assert.equal((await request("/api/commerces", cookies.alice).then((response) => response.json())).length, 1);
-    assert.equal((await request("/api/commerces", cookies.bob).then((response) => response.json())).length, 2);
-    const another = await request("/api/commerces", cookies.alice, "POST", input);
-    assert.equal(another.status, 201);
-    assert.equal((await request("/api/commerces", cookies.alice).then((response) => response.json())).length, 2);
+    assert.equal((await request("/api/commerces", cookies.bob).then((response) => response.json())).length, 1);
     assert.equal((await request(`/api/commerces/${id}`, cookies.alice).then((response) => response.json())).status, "approved");
     for (const [path, copy] of [["/commerces", "Solicitar un comercio"], ["/commerces/new", "Solicitar un comercio"], ["/commerces/mine", "Mis comercios"], [`/commerces/${id}`, "Editar comercio"]]) {
       const page = await request(path, cookies.alice);

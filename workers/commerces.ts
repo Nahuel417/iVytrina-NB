@@ -2,7 +2,20 @@ import { createLocalAuth } from "./auth";
 import { isSuperadmin } from "../app/lib/roles";
 import type { Branch, Commerce, CommerceRequest } from "../app/lib/commerce";
 
-type Row = { id: string; owner_id: string; name: string; whatsapp: string; status: Commerce["status"]; reason: string; version: number };
+type Row = {
+  id: string;
+  owner_id: string;
+  name: string;
+  whatsapp: string;
+  description: string;
+  phone: string;
+  social: string;
+  status: Commerce["status"];
+  suspended: number;
+  suspension_reason: string;
+  reason: string;
+  version: number;
+};
 type BranchRow = Omit<Branch, "active"> & { active: number };
 type RequestRow = {
   id: string;
@@ -53,6 +66,9 @@ export async function handleCommerceRequest(request: Request, env: CloudflareEnv
 
     const session = await localSession(request, env);
     if (!session) return json({ message: "Inicia sesión para gestionar solicitudes de comercio." }, 401);
+    if (session.user.emailVerified !== true) {
+      return json({ message: "Confirma tu correo electrónico antes de gestionar comercios." }, 403);
+    }
     const admin = url.pathname.startsWith("/api/admin/");
     if (admin && !isSuperadmin(session.user.role)) return json({ message: "Se requiere acceso de superadministrador." }, 403);
     if (!["GET", "POST", "PUT"].includes(request.method)) return json({ message: "Método no permitido." }, 405);
@@ -107,14 +123,14 @@ export async function handleCommerceRequest(request: Request, env: CloudflareEnv
       const commerceBody = body.commerce;
       if (!commerceBody || typeof commerceBody !== "object" || Array.isArray(commerceBody)) fail(400, "Los datos del comercio son obligatorios.");
       const commerceInput = commerceBody as Record<string, unknown>;
-      only(commerceInput, ["name", "whatsapp", "branches"]);
+      only(commerceInput, ["name", "whatsapp", "description", "phone", "social", "branches"]);
       const input = validateCommerce(commerceInput);
       const id = crypto.randomUUID();
       const token = crypto.randomUUID();
       const now = Date.now();
       const batch = await db.batch([
-        db.prepare("INSERT INTO commerce (id, owner_id, name, whatsapp, status, version, write_token, created_at) SELECT ?, id, ?, ?, 'approved', 1, ?, ? FROM user WHERE id = ? AND emailVerified = 1 AND EXISTS (SELECT 1 FROM commerce_request WHERE id = ? AND status = 'received')")
-          .bind(id, input.name, input.whatsapp, token, now, account.id, requestRow.id),
+        db.prepare("INSERT INTO commerce (id, owner_id, name, whatsapp, description, phone, social, status, version, write_token, created_at) SELECT ?, id, ?, ?, ?, ?, ?, 'approved', 1, ?, ? FROM user WHERE id = ? AND emailVerified = 1 AND EXISTS (SELECT 1 FROM commerce_request WHERE id = ? AND status = 'received')")
+          .bind(id, input.name, input.whatsapp, input.description, input.phone, input.social, token, now, account.id, requestRow.id),
         ...input.branches.map((branch) => insertBranch(db, id, token, branch, now)),
         db.prepare("UPDATE user SET role = 'owner' WHERE id = ? AND role = 'user' AND EXISTS (SELECT 1 FROM commerce WHERE id = ? AND write_token = ?)")
           .bind(account.id, id, token),
@@ -136,19 +152,7 @@ export async function handleCommerceRequest(request: Request, env: CloudflareEnv
       return json(await Promise.all(rows.results.map((row) => present(db, row, true))));
     }
     if (request.method === "POST" && url.pathname === "/api/commerces") {
-      const body = await readBody(request);
-      only(body, ["name", "whatsapp", "branches"]);
-      const input = validateCommerce(body);
-      const id = crypto.randomUUID();
-      const token = crypto.randomUUID();
-      const time = Date.now();
-      await db.batch([
-        db.prepare("INSERT INTO commerce (id, owner_id, name, whatsapp, status, version, write_token, created_at) VALUES (?, ?, ?, ?, 'pending', 1, ?, ?)")
-          .bind(id, session.user.id, input.name, input.whatsapp, token, time),
-        ...input.branches.map((branch) => insertBranch(db, id, token, branch, time)),
-        db.prepare("UPDATE user SET role = 'owner' WHERE id = ? AND role = 'user'").bind(session.user.id),
-      ]);
-      return json(await present(db, (await find(db, id))!), 201);
+      return json({ message: "El alta directa de comercios está deshabilitada. Usa el flujo de solicitud asistida." }, 405);
     }
     const ownMatch = url.pathname.match(/^\/api\/commerces\/([a-f0-9-]+)$/);
     if (ownMatch) {
@@ -158,7 +162,7 @@ export async function handleCommerceRequest(request: Request, env: CloudflareEnv
       if (request.method === "GET") return json(await present(db, row));
       if (request.method !== "PUT") return json({ message: "Método no permitido." }, 405);
       const body = await readBody(request);
-      only(body, ["name", "whatsapp", "version", "branches"]);
+      only(body, ["name", "whatsapp", "description", "phone", "social", "version", "branches"]);
       const version = validateVersion(body.version);
       const input = validateCommerce(body, true);
       if (version !== row.version) fail(409, "Esta solicitud cambió. Recárgala antes de guardar.");
@@ -172,8 +176,8 @@ export async function handleCommerceRequest(request: Request, env: CloudflareEnv
       const time = Date.now();
       const editingOther = row.owner_id !== session.user.id;
       const batch = await db.batch([
-        db.prepare("UPDATE commerce SET name = ?, whatsapp = ?, version = version + 1, write_token = ? WHERE id = ? AND version = ?")
-          .bind(input.name, input.whatsapp, token, row.id, version),
+        db.prepare("UPDATE commerce SET name = ?, whatsapp = ?, description = ?, phone = ?, social = ?, version = version + 1, write_token = ? WHERE id = ? AND version = ?")
+          .bind(input.name, input.whatsapp, input.description, input.phone, input.social, token, row.id, version),
         ...input.branches.map((branch) => branch.id
           ? db.prepare("UPDATE branch SET name = ?, city = ?, mode = ?, address = ?, whatsapp = ?, active = ? WHERE id = ? AND commerce_id = ? AND EXISTS (SELECT 1 FROM commerce WHERE id = ? AND write_token = ?)")
               .bind(branch.name, branch.city, branch.mode, branch.address, branch.whatsapp, Number(branch.active), branch.id, row.id, row.id, token)
@@ -185,6 +189,30 @@ export async function handleCommerceRequest(request: Request, env: CloudflareEnv
       ]);
       if (!batch[0].meta.changes) fail(409, "Esta solicitud cambió. Recárgala antes de guardar.");
       return json(await present(db, (await find(db, row.id))!));
+    }
+    const suspensionMatch = url.pathname.match(/^\/api\/admin\/applications\/([a-f0-9-]+)\/(suspend|reactivate)$/);
+    if (suspensionMatch && request.method === "POST") {
+      const [, id, action] = suspensionMatch;
+      const row = await find(db, id);
+      if (!row) fail(404, "Comercio no encontrado.");
+      if (row.status !== "approved") fail(409, "Solo se pueden suspender o reactivar comercios aprobados.");
+      const body = await readBody(request);
+      only(body, action === "suspend" ? ["version", "reason"] : ["version"]);
+      const version = validateVersion(body.version);
+      if (version !== row.version) fail(409, "Este comercio cambió. Recarga antes de decidir.");
+      const alreadySuspended = Boolean(row.suspended);
+      if ((action === "suspend") === alreadySuspended) fail(409, alreadySuspended ? "El comercio ya está suspendido." : "El comercio no está suspendido.");
+      const reason = action === "suspend" ? text(body.reason, "Motivo de la suspensión", 1000) : "";
+      const token = crypto.randomUUID();
+      const now = Date.now();
+      const batch = await db.batch([
+        db.prepare("UPDATE commerce SET suspended = ?, suspension_reason = ?, suspended_at = ?, version = version + 1, write_token = ? WHERE id = ? AND version = ? AND suspended = ?")
+          .bind(action === "suspend" ? 1 : 0, reason, action === "suspend" ? now : null, token, id, version, alreadySuspended ? 1 : 0),
+        db.prepare("INSERT INTO commerce_suspension (id, commerce_id, actor_id, action, reason, created_at) SELECT ?, id, ?, ?, ?, ? FROM commerce WHERE id = ? AND write_token = ?")
+          .bind(crypto.randomUUID(), session.user.id, action, reason, now, id, token),
+      ]);
+      if (!batch[0].meta.changes) fail(409, "El estado del comercio cambió. Recarga antes de decidir.");
+      return json(await present(db, (await find(db, id))!, true));
     }
     const actionMatch = url.pathname.match(/^\/api\/admin\/applications\/([a-f0-9-]+)\/(approve|reject|reopen)$/);
     if (actionMatch && request.method === "POST") {
@@ -228,11 +256,23 @@ async function findRequest(db: D1Database, id: string) {
 async function present(db: D1Database, row: Row, audit = false): Promise<Commerce> {
   const branches = await db.prepare("SELECT id, name, city, mode, address, whatsapp, active FROM branch WHERE commerce_id = ? ORDER BY created_at, id").bind(row.id).all<BranchRow>();
   const result: Commerce = {
-    id: row.id, ownerId: row.owner_id, name: row.name, whatsapp: row.whatsapp, status: row.status, reason: row.reason, version: row.version,
+    id: row.id,
+    ownerId: row.owner_id,
+    name: row.name,
+    whatsapp: row.whatsapp,
+    description: row.description,
+    phone: row.phone,
+    social: row.social,
+    status: row.status,
+    suspended: Boolean(row.suspended),
+    suspensionReason: row.suspension_reason,
+    reason: row.reason,
+    version: row.version,
     branches: branches.results.map((branch) => ({ ...branch, active: Boolean(branch.active), effectiveWhatsapp: branch.whatsapp || row.whatsapp })),
   };
   if (audit) {
     result.actions = (await db.prepare("SELECT id, actor_id AS actorId, action, reason, created_at AS createdAt FROM commerce_action WHERE commerce_id = ? ORDER BY created_at, id").bind(row.id).all<NonNullable<Commerce["actions"]>[number]>()).results;
+    result.suspensions = (await db.prepare("SELECT id, actor_id AS actorId, action, reason, created_at AS createdAt FROM commerce_suspension WHERE commerce_id = ? ORDER BY created_at, id").bind(row.id).all<NonNullable<Commerce["suspensions"]>[number]>()).results;
     const owner = await db.prepare("SELECT name, email FROM user WHERE id = ?").bind(row.owner_id).first<{ name: string; email: string }>();
     if (owner) result.owner = owner;
   }
@@ -291,9 +331,16 @@ function validateRequest(body: Record<string, unknown>) {
     mode: body.mode,
   };
 }
+function optionalText(value: unknown, label: string, max: number) {
+  if (value === undefined || value === null || value === "") return "";
+  return text(value, label, max);
+}
 function validateCommerce(body: Record<string, unknown>, allowIds = false) {
   const name = text(body.name, "Nombre del comercio", 120);
   const whatsapp = phone(body.whatsapp);
+  const description = optionalText(body.description, "Descripción", 1000);
+  const contactPhone = phone(body.phone, true);
+  const social = optionalText(body.social, "Redes o sitio", 240);
   if (!Array.isArray(body.branches) || body.branches.length === 0) fail(400, "Se requiere al menos una sucursal.");
   const branches: Branch[] = body.branches.map((value: unknown) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) fail(400, "Sucursal no válida.");
@@ -307,7 +354,7 @@ function validateCommerce(body: Record<string, unknown>, allowIds = false) {
     if (branch.address !== undefined && typeof branch.address !== "string") fail(400, "La dirección debe ser texto.");
     return { ...(branch.id ? { id: branch.id as string } : {}), name: text(branch.name, "Nombre de la sucursal", 120), city: text(branch.city, "Ciudad", 120), mode: branch.mode, address, whatsapp: phone(branch.whatsapp, true), active: branch.active };
   });
-  return { name, whatsapp, branches };
+  return { name, whatsapp, description, phone: contactPhone, social, branches };
 }
 async function readBody(request: Request): Promise<Record<string, unknown>> {
   if (!request.headers.get("Content-Type")?.startsWith("application/json")) fail(415, "Usa solicitudes JSON.");
