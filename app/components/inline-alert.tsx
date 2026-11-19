@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { AlertCircleIcon, CheckCircle2Icon, InfoIcon } from "lucide-react";
+import { AlertCircleIcon, CheckCircle2Icon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { cn } from "~/lib/utils";
 
 type InlineAlertProps = {
-  tone?: "info" | "success" | "error";
+  tone?: "info" | "success" | "warning" | "error";
   title?: string;
   children: ReactNode;
   className?: string;
@@ -13,11 +13,15 @@ type InlineAlertProps = {
 const toneConfig = {
   info: {
     icon: InfoIcon,
-    className: "border-border bg-card text-card-foreground",
+    className: "border-info/25 bg-info/5 text-info",
   },
   success: {
     icon: CheckCircle2Icon,
-    className: "border-primary/20 bg-accent/70 text-accent-foreground",
+    className: "border-success/25 bg-success/5 text-success",
+  },
+  warning: {
+    icon: TriangleAlertIcon,
+    className: "border-warning/25 bg-warning/5 text-warning",
   },
   error: {
     icon: AlertCircleIcon,
@@ -36,7 +40,7 @@ export function InlineAlert({ tone = "info", title, children, className }: Inlin
     >
       <Icon aria-hidden="true" />
       {title ? <AlertTitle>{title}</AlertTitle> : null}
-      <AlertDescription className={tone === "error" ? "text-destructive/90" : undefined}>
+      <AlertDescription className={tone === "info" ? undefined : "text-current"}>
         {children}
       </AlertDescription>
     </Alert>

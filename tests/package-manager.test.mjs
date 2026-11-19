@@ -24,7 +24,7 @@ test("pnpm is pinned and installation scripts are explicitly restricted", async 
 test("unreviewed installation scripts fail without executing", { timeout: 30000 }, async () => {
   const pnpm = process.env.npm_execpath;
   assert.ok(pnpm && /pnpm/i.test(pnpm), "Run the package-manager tests with pnpm test");
-  const directory = await mkdtemp(join(tmpdir(), "opencode", "pnpm-build-policy-"));
+  const directory = await mkdtemp(join(tmpdir(), "pnpm-build-policy-"));
   try {
     for (const name of ["allowed-probe", "blocked-probe"]) {
       await mkdir(join(directory, name));

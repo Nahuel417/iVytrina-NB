@@ -44,8 +44,11 @@ test("local Worker serves SSR HTML, client assets and a 404", { timeout: 90000 }
     assert.equal(response.status, 200, logs);
     assert.match(response.headers.get("content-type") ?? "", /text\/html/);
     const html = await response.text();
-    assert.match(html, /<h1[^>]*>Apple Marketplace<\/h1>/);
-    assert.match(html, /Local development environment is ready\./);
+    assert.match(html, /<html lang="es"/);
+    assert.match(html, /<h1[^>]*>iVytrina<\/h1>/);
+    assert.match(html, /El entorno de desarrollo local está listo\./);
+    assert.match(html, /aria-label="Navegación principal"/);
+    assert.match(html, /Mis comercios/);
     const module = html.match(/<link[^>]+rel="modulepreload"[^>]+href="([^"]+)"/);
     assert.ok(module, "SSR document must preload a client module");
     const asset = await fetch(new URL(module[1], origin));
@@ -53,7 +56,7 @@ test("local Worker serves SSR HTML, client assets and a 404", { timeout: 90000 }
     assert.ok((await asset.text()).length > 0);
     const missing = await fetch(`${origin}/does-not-exist`);
     assert.equal(missing.status, 404);
-    assert.match(await missing.text(), /Page not found/);
+    assert.match(await missing.text(), /Página no encontrada/);
     if (preview) {
       assert.equal((await fetch(`${origin}/api/local-mailbox`, { headers: { "X-Local-Mailbox": "1" } })).status, 404);
       assert.equal((await fetch(`${origin}/local-mailbox`)).status, 404);
@@ -82,7 +85,7 @@ test("local Worker serves SSR HTML, client assets and a 404", { timeout: 90000 }
 test("bootstrap dependency versions are exact and match the lockfile", async () => {
   const { readFile } = await import("node:fs/promises");
   const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-  const lock = await readFile(new URL("../pnpm-lock.yaml", import.meta.url), "utf8");
+  const lock = (await readFile(new URL("../pnpm-lock.yaml", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
   const expected = {
     dependencies: {
       "better-auth": "1.7.14",

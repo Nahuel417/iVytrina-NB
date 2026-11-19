@@ -25,7 +25,7 @@ if (!["setup", "create-admin", "clear-mail"].includes(command) || (process.argv.
     if (!secret) throw new Error("Run pnpm auth:setup; .dev.vars must contain a generated AUTH_SECRET.");
     platform = await getPlatformProxy({ configPath: "wrangler.jsonc", remoteBindings: false });
     const db = platform.env.DB;
-    const auth = createLocalAuth(db, secret, "http://127.0.0.1:5173");
+    const auth = createLocalAuth(db, secret, "http://127.0.0.1:5180");
     if (command === "setup") {
       const migration = await getMigrations(auth.options);
       if (migration.unsafeChanges.length || migration.schemaProblems.length) throw new Error("Schema requires manual review; no unsafe migration applied.");
@@ -36,7 +36,7 @@ if (!["setup", "create-admin", "clear-mail"].includes(command) || (process.argv.
       await db.prepare("DELETE FROM local_mail").run();
       console.log("Local test mailbox cleared.");
     } else {
-      if (await db.prepare("SELECT id FROM user WHERE role = 'admin' LIMIT 1").first()) throw new Error("An administrator already exists. No changes made.");
+      if (await db.prepare("SELECT id FROM user WHERE role = 'superadmin' LIMIT 1").first()) throw new Error("A superadmin already exists. No changes made.");
       let name, email, password;
       if (fromStdin) {
         let input = "";
@@ -59,7 +59,7 @@ if (!["setup", "create-admin", "clear-mail"].includes(command) || (process.argv.
       }
       if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("A name and valid email are required.");
       await createInitialAdmin(auth, db, { name, email, password });
-      console.log("Initial local administrator created and verified.");
+      console.log("Initial local superadmin created and verified.");
     }
   } catch {
     console.error("Local authentication command failed. Check setup, input and database schema; no remote operation was attempted.");

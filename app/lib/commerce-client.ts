@@ -4,6 +4,11 @@ export async function commerceRequest<T>(path: string, method = "GET", body?: un
     ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   const data = await response.json() as T & { message?: string };
-  if (!response.ok) throw new Error(data.message || "Request failed. Please try again.");
+  if (response.status === 401 && typeof window !== "undefined") {
+    const next = window.location.pathname + window.location.search;
+    window.location.assign(`/auth/login?next=${encodeURIComponent(next)}`);
+    throw new Error("Inicia sesión para continuar.");
+  }
+  if (!response.ok) throw new Error(data.message || "No se pudo completar la solicitud. Inténtalo de nuevo.");
   return data;
 }

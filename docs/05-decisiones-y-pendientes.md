@@ -4,7 +4,7 @@
 
 ### Incremento local de identidad aprobado
 - Better Auth 1.7.14 con D1 local: usuarios, sesiones, credenciales y verificaciones; rol público predeterminado `user`, no editable desde el registro.
-- Registro, ingreso/cierre de sesión, confirmación y recuperación mediante buzón local de pruebas. El administrador inicial usa correo/contraseña, con correo confirmado por comando local; no hay bootstrap HTTP público.
+- Registro, ingreso/cierre de sesión, confirmación y recuperación mediante buzón local de pruebas. El superadmin inicial usa correo/contraseña, con correo confirmado por comando local; no hay bootstrap HTTP público.
 - Sin dominio propio: no configurar proveedor ni enviar correo real. Resend es recomendación provisional, no servicio activado. Google y correo real siguen pendientes del MVP.
 - Autenticación y buzón habilitados solo en desarrollo sobre `127.0.0.1`; no disponibles en el build de preview/producción. Es una validación local, no una implementación productiva terminada de HU-02.
 - Alta de comercio aprobada e implementada como incremento local descrito a continuación: nombre, ciudad, dirección pública si atiende presencialmente y WhatsApp obligatorio. Se admiten solo entregas, nombres repetidos y preparación de sucursales durante aprobación. Revisión administrativa de datos sin contacto obligatorio. Provincia inicial pendiente.
@@ -15,6 +15,29 @@
 - Panel administrativo de revisión: aprobar o rechazar pendientes con motivo obligatorio; reabrir rechazadas. Acciones auditadas y versiones verificadas para evitar decisiones obsoletas. Los controles de propiedad y rol son del servidor.
 - Ciudad como texto validado para la prueba local, expresamente aprobado mientras provincia/lista normalizada siguen pendientes. Dirección obligatoria solo si atiende presencialmente; contacto de sucursal vacío hereda WhatsApp general.
 - Pantallas funcionales mínimas, sin tema definitivo. DEV/127.0.0.1 únicamente; preview/producción no habilitados. Sin fichas públicas, catálogo, publicaciones ni suspensión/bloqueo en este incremento; esas reglas aprobadas permanecen pendientes de implementación.
+
+### Incremento local de roles y solicitudes públicas aprobado
+- Roles: `superadmin` (administración, solicitudes y altas), `owner` (dueño de uno o más comercios) y `user` (cuenta normal). El registro público siempre crea `user`; los roles no se eligen desde el cliente. Norma de compatibilidad: cualquier rol desconocido falla cerrado como `user`.
+- La solicitud pública de comercio es anónima y no crea comercios, cuentas ni permisos. Se guarda en `commerce_request` con estado `received`; el superadmin contacta al solicitante, verifica su cuenta y completa el alta.
+- El alta asistida crea el comercio **aprobado**, lo asigna a una cuenta con correo verificado, promueve `user` a `owner` cuando corresponde y marca la solicitud `resolved` en un mismo lote. `discarded` puede reabrirse; `resolved` no se reconvierte. Los envíos repetidos se conservan como solicitudes independientes.
+- El superadmin puede editar cualquier comercio; cada edición ajena queda auditada en `commerce_edit` sin cambiar propietario ni estado. La propiedad sigue verificándose por fila en el servidor.
+- El formulario público pide datos mínimos (contacto, comercio, correo, WhatsApp, ciudad y modalidad); el alta completa comercio y primera sucursal. Sin borrado automático en esta etapa local.
+
+### Cierre local M1: seguridad, perfil y suspensión
+- El `POST /api/commerces` heredado quedó cerrado: el único alta válida es solicitud anónima → cuenta con correo verificado → alta asistida. Las APIs de comercios exigen sesión con correo confirmado y mismo origen; el alta directa responde 405.
+- Se incorporó Playwright como dependencia de desarrollo y una aceptación aislada en Edge que cubre el recorrido público completo (solicitud anónima → registro → confirmación en el buzón local → alta asistida → edición y persistencia), permisos, recuperación de contraseña, aprobación, dos pestañas, conflicto de versión, edición de perfil y suspensión/reactivación. El comando es `pnpm test:e2e`.
+- El perfil suma descripción, teléfono y redes editables por el propietario. La suspensión es un estado operativo separado de la aprobación (`suspended`), con motivo e historial en `commerce_suspension`; no cambia el estado administrativo ni permite que una edición la levante.
+- La migración local es aditiva: `pnpm commerce:setup` agrega columnas y tablas faltantes sin borrar cuentas ni comercios. Provincia/ciudad normalizadas, logo en R2, Google, correo real y antiabuso de infraestructura siguen pendientes.
+- M1 continúa parcial: este cierre es local y no acredita las integraciones externas ni un despliegue productivo.
+
+### Preparación local de staging (opción B)
+- Se aprobó un staging funcional controlado: autenticación, comercios y administración habilitados solo con `APP_ENV=staging`, protegidos por HTTP Basic Auth temporal, con registro público y buzón local deshabilitados y datos exclusivamente sintéticos.
+- La política de entorno se resuelve en runtime (`APP_ENV`) y deniega por defecto. `APP_ENV=local` exige además hostname loopback, de modo que un despliegue remoto no hereda herramientas locales. Producción sigue sin configurar y deniega toda capacidad privada.
+- Los assets de staging pasan por el Worker (`assets.run_worker_first` + binding `ASSETS`) para que el guard no pueda eludirse; esa configuración no se traslada a producción.
+- Migraciones D1 versionadas en `migrations/` (Better Auth y comercios), comprobadas sobre una base local vacía. La aplicación remota queda como operación separada y autorizada.
+- Worker staging: `ivytrina-social-staging`, con nombre explícito sin cambiar `apple-marketplace-local` ni sus datos locales. D1 staging: `ivytrina-nb-staging`, todavía con identificador ficticio hasta autorizar su creación remota. R2 queda postergado: staging no declara binding `MEDIA` ni requiere bucket o suscripción. Observability se limita a logs básicos, sin trazas pagas.
+- Workflows preparados en `.github/workflows`, no ejecutados en GitHub. Ver el flujo vigente en `docs/08-cicd.md`.
+- Sin commits, push, PR, despliegues, secretos remotos ni facturación en esta fase. Ver `docs/07-staging.md`.
 
 ## Arquitectura A aprobada
 | Área | Decisión |
@@ -63,12 +86,11 @@ La aprobación selecciona tecnologías, no acredita pruebas de compatibilidad, r
 
 ### Trabajo, interfaz y entrega
 - shadcn/ui es la base elegida para componentes; tema, preset y pantallas se definirán antes de la etapa de UI correspondiente.
-- Sistema visual local aprobado: verde esmeralda como acento principal, fondo gris verdoso claro, tarjetas blancas, radios de 14 px y Geist. Se implementó con Tailwind v4 y componentes shadcn/ui copiados como código propio (sin dependencia runtime del CLI), con componentes compartidos reutilizables; naranja descartado como acento. Skeleton en primera carga y spinner en mutaciones. Sigue siendo un sistema local, no una marca ni un tema definitivo; ver `06-diseno-ui.md`.
+- Sistema visual local aprobado: **Soft Graphite** (fondo `#EEF0F2`, superficie `#F9FAFB`, grafito `#25282D`, texto secundario `#606670`, borde `#DADDE2`, hover `#E5E8EC`), radios de 14 px y Geist. Los estados usan `success` `#2F6B4F`, `warning` `#7A4B00`, `destructive` `#B42318` e `info` `#245C87` con fondos suaves y texto/icono. Los campos usan borde `#7A828E` y foco sólido por accesibilidad; sin modo oscuro. Se implementó con Tailwind v4 y shadcn/ui copiado como código propio; ver `06-diseno-ui.md`.
 - Usar ODD y TDD cuando exista un comportamiento determinista comprobable; verificación proporcional al riesgo. No adoptar SDD ni ceremonias redundantes.
 - Gestor de paquetes: pnpm 10.18.3 fijado en `packageManager`, con `pnpm-lock.yaml` como único lockfile. Instalación reproducible mediante `pnpm install --frozen-lockfile`; scripts de dependencias permitidos solo para `esbuild` y `workerd`, con fallo ante scripts nuevos no revisados. Override nativo de pnpm para `undici` 7.30.1; no mezclar instalaciones npm/pnpm.
 - Repositorio privado en GitHub Free, con un único desarrollador y sin aprobaciones obligatorias de terceros.
-- Flujo: `feat/*`, `fix/*`, `chore/*` → PR a `develop` → PR a `staging` → PR a `main`. Los PR, commits, push, merges y promociones requieren autorización explícita; no habilitar auto-merge.
-- CI de PR exclusivamente en Windows y sin credenciales de despliegue. `develop` no despliega. Tras un merge autorizado a `staging` o `main`, validar el commit resultante y desplegar con Wrangler al ambiente correspondiente solo si CI pasa y el cambio procede del PR esperado. Un push directo no debe desplegar.
+- El flujo vigente y sus condiciones de activación están en `docs/08-cicd.md`. Ambos jobs de despliegue siguen bloqueados; producción no está configurada y las migraciones quedan separadas.
 - GitHub Free privado no impone estas condiciones mediante protecciones de ramas: el control previo al merge es manual; el bloqueo de despliegue por CI fallido debe implementarse en el workflow.
 - Minimizar minutos con un job de validación sin matrices innecesarias, caché de dependencias y cancelación de validaciones obsoletas. No duplicar validaciones por PR y push de una rama de trabajo; la validación del commit integrado antes de desplegar sí es intencional. No cancelar despliegues en curso; serializarlos por ambiente.
 - No usar Workers Builds ni previews por rama. Evitar uso facturable adicional; verificar los controles de facturación antes de habilitar Actions. Agotar la cuota detiene CI y despliegues, no autoriza omitir controles ni pagar.

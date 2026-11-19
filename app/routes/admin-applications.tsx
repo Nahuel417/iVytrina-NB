@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import {
   CheckIcon,
   ChevronDownIcon,
   InboxIcon,
+  PauseIcon,
+  PencilIcon,
+  PlayIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   XIcon,
@@ -37,9 +41,23 @@ import type { Commerce } from "~/lib/commerce";
 import { commerceRequest } from "~/lib/commerce-client";
 
 export const headers = () => ({ "Cache-Control": "no-store" });
-export const meta = () => [{ title: "Commerce applications | Administration" }];
+export const meta = () => [{ title: "Comercios | Administración | iVytrina" }];
 
-type Action = "approve" | "reject" | "reopen";
+type Action = "approve" | "reject" | "reopen" | "suspend" | "reactivate";
+
+const decisionStatus = {
+  pending: "pendiente",
+  approved: "aprobada",
+  rejected: "rechazada",
+} satisfies Record<Commerce["status"], string>;
+
+const actionLabels: Record<string, string> = {
+  approve: "Aprobación",
+  reject: "Rechazo",
+  reopen: "Reapertura",
+  suspend: "Suspensión",
+  reactivate: "Reactivación",
+};
 
 export default function AdminApplications() {
   const [records, setRecords] = useState<Commerce[] | null>(null);
@@ -74,7 +92,7 @@ export default function AdminApplications() {
     try {
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not reload applications.");
+      setError(cause instanceof Error ? cause.message : "No se pudieron recargar las solicitudes.");
     } finally {
       setRefreshing(false);
     }
@@ -89,7 +107,9 @@ export default function AdminApplications() {
         "POST",
         {
           version: record.version,
-          ...(action === "reject" ? { reason: reasons[record.id] || "" } : {}),
+          ...(action === "reject" || action === "suspend"
+            ? { reason: reasons[record.id] || "" }
+            : {}),
         },
       );
       setRecords((current) =>
@@ -97,12 +117,17 @@ export default function AdminApplications() {
       );
       setReasons((current) => ({ ...current, [record.id]: "" }));
       setNotice({
-        text: `Application updated: ${updated.name} is ${updated.status}.`,
+        text:
+          action === "suspend"
+            ? `${updated.name} quedó suspendido.`
+            : action === "reactivate"
+              ? `${updated.name} quedó reactivado.`
+              : `Solicitud actualizada: ${updated.name} quedó ${decisionStatus[updated.status]}.`,
         tone: "success",
       });
     } catch (cause) {
       setNotice({
-        text: cause instanceof Error ? cause.message : "Could not decide. Reload and try again.",
+        text: cause instanceof Error ? cause.message : "No se pudo decidir. Recarga e inténtalo de nuevo.",
         tone: "error",
       });
     } finally {
@@ -111,15 +136,20 @@ export default function AdminApplications() {
   }
 
   return (
-    <AppShell width="wide">
+    <AppShell width="wide" backTo="/" backLabel="Inicio">
       <PageHeader
-        title="Commerce applications"
-        description="Review the submitted data, then approve or reject pending applications. A rejected application must be reopened before a new decision."
+        title="Comercios registrados"
+        description="Revisá los datos de cada comercio y aprobá o rechazá los que están pendientes. Podés editar los datos sin cambiar el estado administrativo."
         actions={
-          <Button type="button" variant="outline" className="group" disabled={refreshing} onClick={() => void reload()}>
-            <MotionIcon icon={RefreshCwIcon} motion="refresh" data-icon="inline-start" className={refreshing ? "animate-spin" : undefined} />
-            {refreshing ? "Reloading…" : "Reload"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" className="group">
+              <Link to="/admin/requests">Ver solicitudes</Link>
+            </Button>
+            <Button type="button" variant="outline" className="group" disabled={refreshing} onClick={() => void reload()}>
+              <MotionIcon icon={RefreshCwIcon} motion="refresh" data-icon="inline-start" className={refreshing ? "animate-spin" : undefined} />
+              {refreshing ? "Recargando…" : "Recargar"}
+            </Button>
+          </div>
         }
       />
 
@@ -130,7 +160,7 @@ export default function AdminApplications() {
       ) : null}
 
       {error ? (
-        <InlineAlert tone="error" title="Could not load applications" className="mb-5">
+        <InlineAlert tone="error" title="No se pudieron cargar las solicitudes" className="mb-5">
           {error}
         </InlineAlert>
       ) : null}
@@ -140,8 +170,8 @@ export default function AdminApplications() {
       ) : records.length === 0 ? (
         <EmptyState
           icon={InboxIcon}
-          title="No applications yet"
-          description="New commerce applications will appear here for review."
+          title="Todavía no hay comercios"
+          description="Los comercios dados de alta aparecerán acá para su revisión."
         />
       ) : (
         <ul className="flex flex-col gap-4">
@@ -163,20 +193,31 @@ export default function AdminApplications() {
                           </h2>
                         </CardTitle>
                         <CardDescription>
-                          Owner{" "}
+                          Propietario{" "}
                           {record.owner
                             ? `${record.owner.name} (${record.owner.email})`
                             : record.ownerId}{" "}
                           · WhatsApp {record.whatsapp}
                         </CardDescription>
                       </div>
-                      <StatusBadge status={record.status} />
+                      <StatusBadge status={record.status} suspended={record.suspended} />
+                      <Button asChild variant="outline" size="sm" className="group">
+                        <Link to={`/commerces/${record.id}?from=admin`}>
+                          <MotionIcon icon={PencilIcon} motion="edit" data-icon="inline-start" />
+                          Editar
+                        </Link>
+                      </Button>
                     </div>
                   </CardHeader>
                   <CardContent className="flex flex-col gap-4">
                     {record.reason ? (
-                      <InlineAlert tone="error" title="Rejection reason">
+                      <InlineAlert tone="error" title="Motivo del rechazo">
                         {record.reason}
+                      </InlineAlert>
+                    ) : null}
+                    {record.suspended && record.suspensionReason ? (
+                      <InlineAlert tone="warning" title="Motivo de la suspensión">
+                        {record.suspensionReason}
                       </InlineAlert>
                     ) : null}
 
@@ -190,20 +231,20 @@ export default function AdminApplications() {
                                 {branch.name} — {branch.city}
                               </p>
                               <Badge variant="outline">
-                                {branch.mode === "storefront" ? "Storefront" : "Delivery only"}
+                                {branch.mode === "storefront" ? "Local físico" : "Solo envío"}
                               </Badge>
                               <Badge variant={branch.active ? "outline" : "secondary"}>
-                                {branch.active ? "Active" : "Inactive"}
+                                {branch.active ? "Activa" : "Inactiva"}
                               </Badge>
                             </div>
                             {branch.address ? (
                               <p className="text-sm text-muted-foreground">
-                                Public address: {branch.address}
+                                Dirección pública: {branch.address}
                               </p>
                             ) : null}
                             <p className="text-sm text-muted-foreground">
                               WhatsApp: {branch.effectiveWhatsapp}
-                              {!branch.whatsapp ? " (inherited from commerce)" : ""}
+                              {!branch.whatsapp ? " (heredado del comercio)" : ""}
                             </p>
                           </div>
                         </li>
@@ -215,17 +256,17 @@ export default function AdminApplications() {
                     <CardFooter className="flex-col items-stretch gap-4">
                       <Separator />
                       <FieldSet disabled={isPending}>
-                        <FieldLegend>Review decision</FieldLegend>
+                        <FieldLegend>Decisión de revisión</FieldLegend>
                         <div className="flex flex-wrap items-center gap-2">
                           <SubmitButton
                             type="button"
                             pending={pendingAction === "approve"}
                             icon={CheckIcon}
                             motion="approve"
-                            pendingLabel="Approving…"
+                            pendingLabel="Aprobando…"
                             onClick={() => void decide(record, "approve")}
                           >
-                            Approve {record.name}
+                            Aprobar {record.name}
                           </SubmitButton>
                         </div>
                         <form
@@ -237,7 +278,7 @@ export default function AdminApplications() {
                         >
                           <Field>
                             <FieldLabel htmlFor={`reason-${record.id}`}>
-                              Reason for rejecting {record.name}
+                              Motivo del rechazo de {record.name}
                             </FieldLabel>
                             <Textarea
                               id={`reason-${record.id}`}
@@ -258,9 +299,9 @@ export default function AdminApplications() {
                             motion="reject"
                             variant="destructive"
                             className="w-fit"
-                            pendingLabel="Rejecting…"
+                            pendingLabel="Rechazando…"
                           >
-                            Reject {record.name}
+                            Rechazar {record.name}
                           </SubmitButton>
                         </form>
                       </FieldSet>
@@ -273,31 +314,90 @@ export default function AdminApplications() {
                         icon={RotateCcwIcon}
                         motion="reopen"
                         variant="outline"
-                        pendingLabel="Reopening…"
+                        pendingLabel="Reabriendo…"
                         onClick={() => void decide(record, "reopen")}
                       >
-                        Reopen {record.name}
+                        Reabrir {record.name}
                       </SubmitButton>
+                    </CardFooter>
+                  ) : record.status === "approved" && record.suspended ? (
+                    <CardFooter>
+                      <SubmitButton
+                        type="button"
+                        pending={pendingAction === "reactivate"}
+                        icon={PlayIcon}
+                        motion="reopen"
+                        variant="outline"
+                        pendingLabel="Reactivando…"
+                        onClick={() => void decide(record, "reactivate")}
+                      >
+                        Reactivar {record.name}
+                      </SubmitButton>
+                    </CardFooter>
+                  ) : record.status === "approved" ? (
+                    <CardFooter className="flex-col items-stretch gap-3">
+                      <Separator />
+                      <form
+                        className="flex flex-col gap-3"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void decide(record, "suspend");
+                        }}
+                      >
+                        <Field>
+                          <FieldLabel htmlFor={`suspend-reason-${record.id}`}>
+                            Motivo de la suspensión de {record.name}
+                          </FieldLabel>
+                          <Textarea
+                            id={`suspend-reason-${record.id}`}
+                            required
+                            maxLength={1000}
+                            value={reasons[record.id] || ""}
+                            onChange={(event) =>
+                              setReasons((current) => ({
+                                ...current,
+                                [record.id]: event.target.value,
+                              }))
+                            }
+                          />
+                        </Field>
+                        <SubmitButton
+                          pending={pendingAction === "suspend"}
+                          icon={PauseIcon}
+                          motion="reject"
+                          variant="outline"
+                          className="w-fit"
+                          pendingLabel="Suspendiendo…"
+                        >
+                          Suspender {record.name}
+                        </SubmitButton>
+                      </form>
                     </CardFooter>
                   ) : null}
 
                   <CardFooter className="flex-col items-stretch">
                     <details>
-                      <summary className="flex cursor-pointer items-center gap-1.5 rounded-md text-sm font-medium focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40">
+                      <summary className="flex cursor-pointer items-center gap-1.5 rounded-md text-sm font-medium focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring">
                         <MotionIcon icon={ChevronDownIcon} motion="open" />
-                        Administrative history
+                        Historial administrativo
                       </summary>
                       <ul className="mt-2 flex flex-col gap-1.5 text-sm text-muted-foreground">
                         {record.actions?.length ? (
                           record.actions.map((action) => (
                             <li key={action.id}>
-                              {action.action}
-                              {action.reason ? `: ${action.reason}` : ""} — actor {action.actorId}
+                              {actionLabels[action.action] ?? action.action}
+                              {action.reason ? `: ${action.reason}` : ""} — responsable: {action.actorId}
                             </li>
                           ))
                         ) : (
-                          <li>No administrative actions recorded yet.</li>
+                          <li>Todavía no hay acciones administrativas registradas.</li>
                         )}
+                        {record.suspensions?.map((action) => (
+                          <li key={action.id}>
+                            {actionLabels[action.action] ?? action.action}
+                            {action.reason ? `: ${action.reason}` : ""} — responsable: {action.actorId}
+                          </li>
+                        ))}
                       </ul>
                     </details>
                   </CardFooter>

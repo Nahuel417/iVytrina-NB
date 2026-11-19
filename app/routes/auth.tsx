@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { Link, useLoaderData, useLocation } from "react-router";
 import {
   InboxIcon,
   KeyRoundIcon,
@@ -27,18 +27,21 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Skeleton } from "~/components/ui/skeleton";
+import { isSuperadmin, roleLabel } from "~/lib/roles";
+import { appPolicy } from "~/lib/app-policy";
 import type { Route } from "./+types/auth";
 
-export function loader({ request }: Route.LoaderArgs) {
-  if (!import.meta.env.DEV || new URL(request.url).hostname !== "127.0.0.1") {
-    throw new Response("Not found", { status: 404 });
+export function loader({ context, params }: Route.LoaderArgs) {
+  const policy = appPolicy(context);
+  if (!policy.auth || (params.mode === "register" && !policy.registration)) {
+    throw new Response("No encontrado", { status: 404 });
   }
-  return null;
+  return { registration: policy.registration, mailbox: policy.mailbox };
 }
 
 export const headers = () => ({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
 export const meta = () => [
-  { title: "Local account | Apple Marketplace" },
+  { title: "Cuenta | iVytrina" },
   { name: "referrer", content: "no-referrer" },
 ];
 
@@ -47,36 +50,37 @@ type Notice = { text: string; tone: "info" | "success" | "error" };
 
 const modes = {
   register: {
-    title: "Create an account",
-    description: "Confirm your email in the local mailbox before signing in.",
+    title: "Crear una cuenta",
+    description: "Confirma tu correo en el buzón local antes de iniciar sesión.",
     icon: UserPlusIcon,
     motion: "create" as const,
-    pendingLabel: "Creating account…",
+    pendingLabel: "Creando cuenta…",
   },
   login: {
-    title: "Sign in",
-    description: "Use your local account to manage your commerces.",
+    title: "Iniciar sesión",
+    description: "Usa tu cuenta local para gestionar tus comercios.",
     icon: LogInIcon,
     motion: "navigate" as const,
-    pendingLabel: "Signing in…",
+    pendingLabel: "Iniciando sesión…",
   },
   forgot: {
-    title: "Recover your password",
-    description: "We will place a recovery link in the local test mailbox.",
+    title: "Recuperar contraseña",
+    description: "Dejaremos un enlace de recuperación en el buzón de prueba local.",
     icon: SendIcon,
     motion: "navigate" as const,
-    pendingLabel: "Sending…",
+    pendingLabel: "Enviando…",
   },
   reset: {
-    title: "Set a new password",
-    description: "Choose a new password with at least 12 characters.",
+    title: "Establecer una nueva contraseña",
+    description: "Elige una contraseña nueva de al menos 12 caracteres.",
     icon: KeyRoundIcon,
     motion: "save" as const,
-    pendingLabel: "Updating…",
+    pendingLabel: "Actualizando…",
   },
 };
 
 export default function LocalAccount() {
+  const { registration, mailbox } = useLoaderData<typeof loader>();
   const location = useLocation();
   const mode = (
     location.pathname.endsWith("/register")
@@ -95,8 +99,12 @@ export default function LocalAccount() {
 
   useEffect(() => {
     fetch("/api/auth/get-session")
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => setSession(data as Session))
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const data = (await response.json()) as Session;
+        return data?.user ? data : null;
+      })
+      .then(setSession)
       .catch(() => setSession(null))
       .finally(() => setSessionLoaded(true));
   }, []);
@@ -109,11 +117,11 @@ export default function LocalAccount() {
     });
     if (!response.ok) {
       if (response.status === 429)
-        throw new Error("Too many attempts. Wait a minute and try again.");
+        throw new Error("Demasiados intentos. Espera un minuto y vuelve a intentarlo.");
       if (response.status === 403)
-        throw new Error("Confirm your email in the local mailbox before signing in.");
+        throw new Error("Confirma tu correo en el buzón local antes de iniciar sesión.");
       throw new Error(
-        "The request could not be completed. Check your details and local setup, then try again.",
+        "No se pudo completar la solicitud. Revisa tus datos y la configuración local, y vuelve a intentarlo.",
       );
     }
     return response.json();
@@ -131,7 +139,7 @@ export default function LocalAccount() {
       if (mode === "register") {
         await call("sign-up/email", { name: String(data.get("name")), email, password });
         setNotice({
-          text: "Registration received. Check the local mailbox to confirm your email before signing in.",
+          text: "Registro recibido. Revisa el buzón local para confirmar tu correo antes de iniciar sesión.",
           tone: "success",
         });
       } else if (mode === "forgot") {
@@ -140,25 +148,31 @@ export default function LocalAccount() {
           redirectTo: `${window.location.origin}/auth/reset`,
         });
         setNotice({
-          text: "If this account exists, a recovery link is available in the local mailbox.",
+          text: "Si la cuenta existe, el enlace de recuperación está disponible en el buzón local.",
           tone: "info",
         });
       } else if (mode === "reset") {
         const token = new URLSearchParams(window.location.search).get("token");
-        if (!token) throw new Error("This recovery link is missing or invalid. Request a new link.");
+        if (!token) throw new Error("Este enlace de recuperación falta o no es válido. Solicita uno nuevo.");
         await call("reset-password", { token, newPassword: password });
         window.history.replaceState(null, "", "/auth/reset");
-        setNotice({ text: "Password updated. Sign in with your new password.", tone: "success" });
+        setNotice({ text: "Contraseña actualizada. Inicia sesión con tu nueva contraseña.", tone: "success" });
       } else {
         await call("sign-in/email", { email, password });
         const response = await fetch("/api/auth/get-session");
-        setSession(await response.json());
-        setNotice({ text: "You are signed in.", tone: "success" });
+        const payload = response.ok ? ((await response.json()) as Session) : null;
+        setSession(payload?.user ? payload : null);
+        const next = new URLSearchParams(window.location.search).get("next");
+        if (next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\")) {
+          window.location.assign(next);
+          return;
+        }
+        setNotice({ text: "Iniciaste sesión.", tone: "success" });
       }
       form.reset();
     } catch (error) {
       setNotice({
-        text: error instanceof Error ? error.message : "Please try again later.",
+        text: error instanceof Error ? error.message : "Vuelve a intentarlo más tarde.",
         tone: "error",
       });
     } finally {
@@ -172,16 +186,16 @@ export default function LocalAccount() {
     try {
       await call("sign-out", {});
       setSession(null);
-      setNotice({ text: "You are signed out.", tone: "success" });
+      setNotice({ text: "Cerraste sesión.", tone: "success" });
     } catch {
-      setNotice({ text: "Sign-out failed. Try again.", tone: "error" });
+      setNotice({ text: "No se pudo cerrar sesión. Inténtalo de nuevo.", tone: "error" });
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <AppShell width="narrow" center>
+    <AppShell width="narrow" center backTo="/" backLabel="Inicio">
       <Card>
         <CardHeader>
           <CardTitle>
@@ -191,18 +205,19 @@ export default function LocalAccount() {
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <p className="text-sm text-muted-foreground">
-            Local development only. No real emails are sent. Google sign-in is not configured yet.
+            Solo desarrollo local. No se envían correos reales. El inicio de sesión con Google
+            todavía no está configurado.
           </p>
 
           {!sessionLoaded ? (
-            <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading account">
+            <div className="flex flex-col gap-3" aria-busy="true" aria-label="Cargando cuenta">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-32" />
-              <span className="sr-only">Loading account…</span>
+              <span className="sr-only">Cargando cuenta…</span>
             </div>
           ) : session ? (
-            <section aria-label="Current session" className="flex flex-col gap-4">
+            <section aria-label="Sesión actual" className="flex flex-col gap-4">
               <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3">
                 <span className="flex size-10 items-center justify-center rounded-full bg-accent text-accent-foreground">
                   <UserRoundIcon aria-hidden="true" className="size-5" />
@@ -213,20 +228,23 @@ export default function LocalAccount() {
                 </div>
               </div>
               <p className="text-sm text-muted-foreground">
-                Role: <span className="font-medium text-foreground">{session.user.role}</span>
+                Rol:{" "}
+                <span className="font-medium text-foreground">
+                  {roleLabel(session.user.role)}
+                </span>
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button asChild className="group">
-                  <Link to="/commerces">
+                  <Link to="/commerces/mine">
                     <MotionIcon icon={StoreIcon} motion="navigate" data-icon="inline-start" />
-                    My commerces
+                    Mis comercios
                   </Link>
                 </Button>
-                {session.user.role === "admin" ? (
+                {isSuperadmin(session.user.role) ? (
                   <Button asChild variant="outline" className="group">
-                    <Link to="/admin/applications">
+                    <Link to="/admin/requests">
                       <MotionIcon icon={ShieldCheckIcon} motion="navigate" data-icon="inline-start" />
-                      Review applications
+                      Revisar solicitudes
                     </Link>
                   </Button>
                 ) : null}
@@ -238,7 +256,7 @@ export default function LocalAccount() {
                   onClick={() => void signOut()}
                 >
                   <MotionIcon icon={LogOutIcon} motion="logout" data-icon="inline-start" />
-                  Sign out
+                  Cerrar sesión
                 </Button>
               </div>
             </section>
@@ -247,13 +265,13 @@ export default function LocalAccount() {
               <FieldGroup>
                 {mode === "register" ? (
                   <Field>
-                    <FieldLabel htmlFor="auth-name">Name</FieldLabel>
+                    <FieldLabel htmlFor="auth-name">Nombre</FieldLabel>
                     <Input id="auth-name" name="name" autoComplete="name" required maxLength={100} />
                   </Field>
                 ) : null}
                 {mode !== "reset" ? (
                   <Field>
-                    <FieldLabel htmlFor="auth-email">Email</FieldLabel>
+                    <FieldLabel htmlFor="auth-email">Correo electrónico</FieldLabel>
                     <Input
                       id="auth-email"
                       name="email"
@@ -265,7 +283,7 @@ export default function LocalAccount() {
                 ) : null}
                 {mode !== "forgot" ? (
                   <Field>
-                    <FieldLabel htmlFor="auth-password">Password</FieldLabel>
+                    <FieldLabel htmlFor="auth-password">Contraseña</FieldLabel>
                     <Input
                       id="auth-password"
                       name="password"
@@ -276,7 +294,7 @@ export default function LocalAccount() {
                       required
                     />
                     <FieldDescription>
-                      Use at least 12 characters.
+                      Usa al menos 12 caracteres.
                     </FieldDescription>
                   </Field>
                 ) : null}
@@ -296,20 +314,24 @@ export default function LocalAccount() {
           {notice ? <InlineAlert tone={notice.tone}>{notice.text}</InlineAlert> : null}
         </CardContent>
         <CardFooter className="justify-center">
-          <nav aria-label="Account navigation" className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm">
+          <nav aria-label="Navegación de la cuenta" className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm">
             <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/auth/login" onClick={() => setNotice(null)}>
-              Sign in
+              Iniciar sesión
             </Link>
-            <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/auth/register" onClick={() => setNotice(null)}>
-              Create account
-            </Link>
+            {registration ? (
+              <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/auth/register" onClick={() => setNotice(null)}>
+                Crear cuenta
+              </Link>
+            ) : null}
             <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/auth/forgot" onClick={() => setNotice(null)}>
-              Recover password
+              Recuperar contraseña
             </Link>
-            <Link className="group inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline" to="/local-mailbox">
-              <MotionIcon icon={InboxIcon} motion="navigate" className="size-3.5" />
-              Local mailbox
-            </Link>
+            {mailbox ? (
+              <Link className="group inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline" to="/local-mailbox">
+                <MotionIcon icon={InboxIcon} motion="navigate" className="size-3.5" />
+                Buzón local
+              </Link>
+            ) : null}
           </nav>
         </CardFooter>
       </Card>

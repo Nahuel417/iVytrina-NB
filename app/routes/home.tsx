@@ -14,13 +14,13 @@ import {
 import type { Route } from "./+types/home";
 
 export function meta(_: Route.MetaArgs) {
-  return [{ title: "Apple Marketplace — Local development" }];
+  return [{ title: "iVytrina — Desarrollo local" }];
 }
 
 const available = [
-  "Local accounts with email verification",
-  "Commerce applications with branches",
-  "Administrator review and audit trail",
+  "Cuentas locales con verificación por correo",
+  "Solicitudes de comercios con sucursales",
+  "Revisión administrativa con historial de auditoría",
 ];
 
 export default function Home() {
@@ -28,28 +28,34 @@ export default function Home() {
     <AppShell width="wide">
       <div className="grid gap-10 lg:min-h-[60vh] lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
         <section className="flex flex-col items-start gap-5">
-          <Badge variant="outline" className="border-primary/25 bg-accent text-accent-foreground">
-            Local preview
+          <Badge variant="outline" className="border-info/25 bg-info/5 text-info">
+            Vista previa local
           </Badge>
           <h1 className="max-w-xl text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-            Apple Marketplace
+            iVytrina
           </h1>
           <p className="max-w-prose text-lg leading-relaxed text-muted-foreground">
-            A focused way to find Apple products across local stores, check availability by
-            branch and contact the seller directly.
+            Una forma directa de encontrar productos Apple en comercios locales, consultar
+            disponibilidad por sucursal y contactar al vendedor.
           </p>
-          <p className="text-sm text-muted-foreground">Local development environment is ready.</p>
+          <p className="text-sm text-muted-foreground">El entorno de desarrollo local está listo.</p>
           <div className="flex flex-wrap items-center gap-2">
             <Button asChild size="lg" className="group">
+              <Link to="/commerces/new">
+                <MotionIcon icon={StoreIcon} motion="create" data-icon="inline-start" />
+                Solicitar un comercio
+              </Link>
+            </Button>
+            <Button asChild size="lg" variant="outline" className="group">
               <Link to="/auth/login">
                 <MotionIcon icon={LogInIcon} motion="navigate" data-icon="inline-start" />
-                Sign in
+                Iniciar sesión
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="group">
               <Link to="/auth/register">
                 <MotionIcon icon={UserPlusIcon} motion="create" data-icon="inline-start" />
-                Create account
+                Crear cuenta
               </Link>
             </Button>
           </div>
@@ -59,10 +65,11 @@ export default function Home() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <StoreIcon aria-hidden="true" className="size-4 text-primary" />
-              <h2 className="text-base font-semibold tracking-tight">What works today</h2>
+              <h2 className="text-base font-semibold tracking-tight">Qué funciona hoy</h2>
             </CardTitle>
             <CardDescription>
-              Private tools for store owners and administrators. Public listings are next.
+              Herramientas privadas para propietarios de comercios y administradores. Las
+              publicaciones públicas son el siguiente paso.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -77,16 +84,16 @@ export default function Home() {
               ))}
             </ul>
             <div className="rounded-lg bg-muted/60 p-4 text-sm text-muted-foreground">
-              <p className="font-medium text-foreground">Coming next</p>
+              <p className="font-medium text-foreground">Próximamente</p>
               <p className="mt-1">
-                Apple catalog, product listings and a public search experience.
+                Catálogo de Apple, publicaciones de productos y búsqueda pública.
               </p>
             </div>
             <Link
-              to="/commerces"
-              className="group inline-flex w-fit items-center gap-1.5 rounded-md text-sm font-medium text-primary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+              to="/commerces/mine"
+              className="group inline-flex w-fit items-center gap-1.5 rounded-md text-sm font-medium text-primary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring"
             >
-              Go to my commerces
+              Ir a mis comercios
               <MotionIcon icon={ArrowRightIcon} motion="navigate" />
             </Link>
           </CardContent>

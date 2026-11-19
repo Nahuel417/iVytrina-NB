@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, cp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, cp, realpath, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
@@ -8,7 +8,7 @@ import test from "node:test";
 
 test("local authentication verifies email, revokes sessions and protects the test mailbox", { timeout: 180000 }, async () => {
   const root = new URL("../", import.meta.url);
-  const scratch = await mkdtemp(join(tmpdir(), "opencode", "auth-test-"));
+  const scratch = await mkdtemp(join(await realpath(tmpdir()), "auth-test-"));
   let child;
   let logs = "";
   try {
@@ -38,11 +38,11 @@ test("local authentication verifies email, revokes sessions and protects the tes
         try {
           const db=platform.env.DB;
           const secret=(await readFile('.dev.vars','utf8')).match(/AUTH_SECRET=(\\w+)/)[1];
-          const auth=createLocalAuth(db,secret,'http://127.0.0.1:5173');
+          const auth=createLocalAuth(db,secret,'http://127.0.0.1:5180');
           const input={name:'Admin',email:'admin@example.test',password:'Initial-local-admin-829!'};
           const id=(await db.prepare('SELECT id FROM user WHERE email = ?').bind(input.email).first()).id;
           const user=await db.prepare('SELECT role,emailVerified FROM user WHERE id = ?').bind(id).first();
-          assert.equal(user.role,'admin'); assert.equal(Boolean(user.emailVerified),true);
+          assert.equal(user.role,'superadmin'); assert.equal(Boolean(user.emailVerified),true);
           const account=await db.prepare('SELECT password FROM account WHERE userId = ?').bind(id).first();
           assert.ok(account.password); assert.notEqual(account.password,input.password);
           const before=await db.prepare('SELECT * FROM user ORDER BY id').all();
@@ -69,7 +69,7 @@ test("local authentication verifies email, revokes sessions and protects the tes
       try { if ((await fetch(origin)).ok) { ready = true; break; } } catch {}
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    assert.ok(ready, "Local test server did not start");
+    assert.ok(ready, `Local test server did not start\n${logs}`);
     for (const path of ["/auth/register", "/auth/login", "/auth/forgot", "/auth/reset", "/local-mailbox"]) {
       const page = await fetch(origin + path);
       assert.equal(page.status, 200);
@@ -82,9 +82,9 @@ test("local authentication verifies email, revokes sessions and protects the tes
     const email = "owner@example.test";
     const password = "Original-local-password-874!";
     const adminSignin = await post("sign-in/email", { email: "admin@example.test", password: "Initial-local-admin-829!" });
-    assert.equal(adminSignin.status, 200, "Initial administrator must sign in without email confirmation");
-    assert.equal((await adminSignin.json()).user.role, "admin");
-    const signup = await post("sign-up/email", { name: "Owner", email, password, role: "admin", emailVerified: true });
+    assert.equal(adminSignin.status, 200, "Initial superadmin must sign in without email confirmation");
+    assert.equal((await adminSignin.json()).user.role, "superadmin");
+    const signup = await post("sign-up/email", { name: "Owner", email, password, role: "superadmin", emailVerified: true });
     assert.equal(signup.status, 200, "Signup failed");
     assert.equal((await signup.json()).user.role, "user");
     assert.equal((await post("sign-in/email", { email, password })).status, 403);

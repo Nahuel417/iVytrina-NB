@@ -50,39 +50,47 @@
 }
 
 :root {
-  --background: #f4f6f4;
-  --foreground: #12211b;
-  --card: #ffffff;
-  --card-foreground: #12211b;
-  --popover: #ffffff;
-  --popover-foreground: #12211b;
-  --primary: #0b6b4a;
-  --primary-foreground: #ffffff;
-  --secondary: #edf2ef;
-  --secondary-foreground: #1b2c25;
-  --muted: #eef2f0;
-  --muted-foreground: #5d6d66;
-  --accent: #e4f2eb;
-  --accent-foreground: #0a4d36;
+  /* Soft Graphite */
+  --background: #eef0f2;
+  --foreground: #25282d;
+  --card: #f9fafb;
+  --card-foreground: #25282d;
+  --popover: #f9fafb;
+  --popover-foreground: #25282d;
+  --primary: #25282d;
+  --primary-foreground: #f9fafb;
+  --secondary: #e5e8ec;
+  --secondary-foreground: #25282d;
+  --muted: #e5e8ec;
+  --muted-foreground: #606670;
+  --accent: #e5e8ec;
+  --accent-foreground: #25282d;
   --destructive: #b42318;
-  --destructive-foreground: #ffffff;
-  --border: #e0e7e3;
-  --input: #d7e1db;
-  --ring: #0b6b4a;
+  --destructive-foreground: #f9fafb;
+  --success: #2f6b4f;
+  --success-foreground: #f9fafb;
+  --warning: #7a4b00;
+  --warning-foreground: #f9fafb;
+  --info: #245c87;
+  --info-foreground: #f9fafb;
+  /* #dadde2 is decorative; interactive boundaries use --input for 3:1. */
+  --border: #dadde2;
+  --input: #7a828e;
+  --ring: #606670;
   --radius: 0.875rem;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: #ffffff;
-  --sidebar-foreground: #12211b;
-  --sidebar-primary: #0b6b4a;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e4f2eb;
-  --sidebar-accent-foreground: #0a4d36;
-  --sidebar-border: #e0e7e3;
-  --sidebar-ring: #0b6b4a;
+  --sidebar: #f9fafb;
+  --sidebar-foreground: #25282d;
+  --sidebar-primary: #25282d;
+  --sidebar-primary-foreground: #f9fafb;
+  --sidebar-accent: #e5e8ec;
+  --sidebar-accent-foreground: #25282d;
+  --sidebar-border: #dadde2;
+  --sidebar-ring: #606670;
 }
 
 @theme inline {
@@ -102,6 +110,12 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -131,7 +145,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
 
   html {

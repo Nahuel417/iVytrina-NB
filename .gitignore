@@ -10,3 +10,16 @@ worker-configuration.d.ts
 .dev.vars
 .dev.vars.*
 *.log
+references/
+
+# Cachés generadas por las skills
+.atl/.skill-registry.cache.json
+.atl/skill-registry.md
+
+# Sistema operativo
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Overrides locales de Vite
+*.local
