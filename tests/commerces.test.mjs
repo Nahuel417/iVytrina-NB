@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import test from "node:test";
 
 test("local commerce applications isolate owners and enforce audited approval transitions", { timeout: 180000 }, async () => {
-  const scratch = await mkdtemp(join(tmpdir(), "opencode", "commerce-test-"));
+  const scratch = await mkdtemp(join(tmpdir(), "commerce-test-"));
   const root = new URL("../", import.meta.url);
   let child;
   let logs = "";

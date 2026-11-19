@@ -61,7 +61,7 @@ test("staging without Basic Auth secrets fails closed", { timeout: 120000 }, asy
 
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
-  const persist = await mkdtemp(join(tmpdir(), "opencode", "staging-failclosed-"));
+  const persist = await mkdtemp(join(tmpdir(), "staging-failclosed-"));
 
   const child = spawn(
     process.execPath,
@@ -121,7 +121,7 @@ test("staging Worker requires HTTP Basic Auth before SSR, APIs and assets", { ti
   const origin = `http://127.0.0.1:${port}`;
   const valid = `Basic ${Buffer.from(`${USER}:${PASS}`).toString("base64")}`;
   const invalid = `Basic ${Buffer.from(`${USER}:wrong-password`).toString("base64")}`;
-  const persist = await mkdtemp(join(tmpdir(), "opencode", "staging-preview-"));
+  const persist = await mkdtemp(join(tmpdir(), "staging-preview-"));
 
   // Applying the versioned migrations to an empty local database proves the
   // schema is deployable and gives the preview Worker a usable D1.

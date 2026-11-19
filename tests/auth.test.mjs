@@ -8,7 +8,7 @@ import test from "node:test";
 
 test("local authentication verifies email, revokes sessions and protects the test mailbox", { timeout: 180000 }, async () => {
   const root = new URL("../", import.meta.url);
-  const scratch = await mkdtemp(join(tmpdir(), "opencode", "auth-test-"));
+  const scratch = await mkdtemp(join(tmpdir(), "auth-test-"));
   let child;
   let logs = "";
   try {

@@ -21,7 +21,7 @@ async function freePort() {
  * launches Edge. Every runtime artifact stays in the scratch directory.
  */
 export async function createHarness({ label = "m1-e2e", seed } = {}) {
-  const scratch = await mkdtemp(join(tmpdir(), "opencode", `${label}-`));
+  const scratch = await mkdtemp(join(tmpdir(), `${label}-`));
   const root = new URL("../../", import.meta.url);
   let child;
   let browser;
