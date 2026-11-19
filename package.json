@@ -14,6 +14,8 @@
     "cf-typegen": "wrangler types --env-interface CloudflareEnv worker-configuration.d.ts",
     "typecheck": "pnpm run cf-typegen && react-router typegen && tsc --noEmit",
     "test": "node --test tests/package-manager.test.mjs tests/smoke.test.mjs tests/auth.test.mjs tests/commerces.test.mjs",
+    "test:verify": "node --experimental-strip-types --test tests/package-manager.test.mjs tests/smoke.test.mjs tests/cicd.test.mjs tests/basic-auth.test.mjs",
+    "test:db": "node --test tests/auth.test.mjs tests/commerces.test.mjs tests/d1-migrations.test.mjs",
     "test:e2e": "node --test --test-concurrency=1 tests/e2e/m1.test.mjs tests/e2e/m1-journey.test.mjs",
     "test:preview": "node --test --test-concurrency=1 tests/staging-guard.test.mjs",
     "auth:setup": "node --experimental-strip-types scripts/local-auth.mjs setup",

@@ -32,13 +32,23 @@ jobs:
 
       - run: pnpm run typecheck
 
-      - run: node --test tests/cicd.test.mjs
-
-      - run: pnpm test
-
-      - run: node --experimental-strip-types --test tests/basic-auth.test.mjs
+      - run: pnpm test:verify
 
       - run: pnpm run build
+
+  e2e:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
 
       - run: pnpm test:e2e
 
@@ -48,3 +58,18 @@ jobs:
           CLOUDFLARE_ENV: staging
 
       - run: pnpm test:preview
+
+  db:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:db
