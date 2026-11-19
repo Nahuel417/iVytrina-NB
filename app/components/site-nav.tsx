@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router";
+import { Link, NavLink, useLocation, useRouteLoaderData } from "react-router";
 import {
   AppleIcon,
   ChevronLeftIcon,
@@ -57,7 +57,7 @@ const admin: NavItem[] = [
   { to: "/admin/applications", label: "Comercios", icon: ShieldCheckIcon, motion: "navigate", end: true },
 ];
 
-const account: NavItem[] = [
+const account = (showMailbox: boolean): NavItem[] => [
   {
     to: "/auth/login",
     label: "Cuenta",
@@ -66,10 +66,14 @@ const account: NavItem[] = [
     end: true,
     match: (path) => path.startsWith("/auth/"),
   },
-  ...(import.meta.env.DEV
+  ...(showMailbox
     ? [{ to: "/local-mailbox", label: "Buzón local", icon: MailIcon, motion: "navigate" as const, end: true }]
     : []),
 ];
+
+function useMailboxVisible() {
+  return useRouteLoaderData<{ mailbox?: boolean }>("root")?.mailbox ?? false;
+}
 
 export function Brand({ collapsed = false }: { collapsed?: boolean }) {
   return (
@@ -186,6 +190,7 @@ const STORAGE_KEY = "ivytrina.sidebar.collapsed";
 
 export function SideNavigation({ superadmin }: { superadmin: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
+  const mailbox = useMailboxVisible();
 
   useEffect(() => {
     try {
@@ -244,7 +249,7 @@ export function SideNavigation({ superadmin }: { superadmin: boolean }) {
         <AdminGroup superadmin={superadmin} collapsed={collapsed} />
         <div className="mt-auto flex flex-col gap-1 pt-4">
           <div className="mb-2 border-t" />
-          <NavGroup items={account} collapsed={collapsed} />
+          <NavGroup items={account(mailbox)} collapsed={collapsed} />
         </div>
       </nav>
     </aside>
@@ -258,13 +263,14 @@ export function MobileNavigation({
   superadmin: boolean;
   onNavigate: () => void;
 }) {
+  const mailbox = useMailboxVisible();
   return (
     <div id="mobile-nav" className="border-b bg-card px-3 py-3 lg:hidden">
       <nav aria-label="Navegación principal">
         <NavGroup items={primary} onNavigate={onNavigate} collapsed={false} />
         <AdminGroup superadmin={superadmin} onNavigate={onNavigate} collapsed={false} />
         <div className="mt-4 flex flex-col gap-1 border-t pt-3">
-          <NavGroup items={account} onNavigate={onNavigate} collapsed={false} />
+          <NavGroup items={account(mailbox)} onNavigate={onNavigate} collapsed={false} />
         </div>
       </nav>
     </div>

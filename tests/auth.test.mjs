@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, cp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, cp, realpath, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
@@ -8,7 +8,7 @@ import test from "node:test";
 
 test("local authentication verifies email, revokes sessions and protects the test mailbox", { timeout: 180000 }, async () => {
   const root = new URL("../", import.meta.url);
-  const scratch = await mkdtemp(join(tmpdir(), "opencode", "auth-test-"));
+  const scratch = await mkdtemp(join(await realpath(tmpdir()), "auth-test-"));
   let child;
   let logs = "";
   try {
@@ -69,7 +69,7 @@ test("local authentication verifies email, revokes sessions and protects the tes
       try { if ((await fetch(origin)).ok) { ready = true; break; } } catch {}
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    assert.ok(ready, "Local test server did not start");
+    assert.ok(ready, `Local test server did not start\n${logs}`);
     for (const path of ["/auth/register", "/auth/login", "/auth/forgot", "/auth/reset", "/local-mailbox"]) {
       const page = await fetch(origin + path);
       assert.equal(page.status, 200);

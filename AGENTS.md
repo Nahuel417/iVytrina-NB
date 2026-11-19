@@ -96,8 +96,7 @@ Comprobar scripts nuevamente antes de usarlos. Actualmente existen `test` y `tes
 ## Ambientes y entrega
 - Solo local, staging y producción; sin previews por rama. La orden `preview` local no crea un ambiente remoto.
 - Pruebas/CI únicamente en Windows. La compatibilidad local no prueba Windows Server de GitHub; validar el runner antes de adoptar workflows.
-- Git privado/GitHub Free y flujo aprobado: `feat/*`, `fix/*`, `chore/*` → PR a `develop` → PR a `staging` → PR a `main`. Merges humanos, sin auto-merge; las operaciones Git/remotas requieren autorización específica.
-- CI de PR sin secretos de despliegue; `develop` no despliega. Un despliegue autorizado de staging/main debe validar el commit integrado y proceder del PR esperado; push directo o CI fallido no despliegan. Las migraciones remotas se autorizan aparte; rollback de código no revierte datos.
+- Flujo por PR `feat/* → develop → staging → main`. Ambos despliegues siguen bloqueados hasta autorización; no hay despliegue por push. Ver `docs/08-cicd.md`.
 - No habilitar workflows, Workers Builds ni servicios externos por inferencia. Minimizar minutos de Actions; agotar cuotas no autoriza saltar pruebas ni pagar. Nada pago antes de producción y ningún gasto automático al lanzar; presupuesto inicial de referencia USD 0–5/mes, no garantía ni autorización.
 
 ## Skills y comunicación

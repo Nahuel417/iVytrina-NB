@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import test from "node:test";
 
 test("local commerce applications isolate owners and enforce audited approval transitions", { timeout: 180000 }, async () => {
-  const scratch = await mkdtemp(join(tmpdir(), "opencode", "commerce-test-"));
+  const scratch = await mkdtemp(join(await realpath(tmpdir()), "commerce-test-"));
   const root = new URL("../", import.meta.url);
   let child;
   let logs = "";

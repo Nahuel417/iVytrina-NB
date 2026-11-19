@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cp, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { chromium } from "@playwright/test";
 
@@ -21,8 +22,19 @@ async function freePort() {
  * launches Edge. Every runtime artifact stays in the scratch directory.
  */
 export async function createHarness({ label = "m1-e2e", seed } = {}) {
-  const scratch = await mkdtemp(join(tmpdir(), "opencode", `${label}-`));
   const root = new URL("../../", import.meta.url);
+  let scratchParent = await realpath(tmpdir());
+  if (process.platform === "win32") {
+    const volume = (directory) => parse(directory).root.toLowerCase();
+    const dependencies = await realpath(new URL("node_modules", root));
+    // Vite's CSS rebasing can emit malformed font URLs across Windows volumes.
+    if (volume(scratchParent) !== volume(dependencies)) {
+      // Keep the isolated project outside the checkout and on its volume.
+      scratchParent = await realpath(fileURLToPath(new URL("../", root)));
+      assert.equal(volume(scratchParent), volume(dependencies), "E2E workspace and dependencies must share a Windows volume");
+    }
+  }
+  const scratch = await mkdtemp(join(scratchParent, `${label}-`));
   let child;
   let browser;
   let logs = "";
@@ -99,9 +111,19 @@ export async function createHarness({ label = "m1-e2e", seed } = {}) {
 
     const pageErrors = [];
     const consoleErrors = [];
+    const failedResponses = [];
 
     async function newPage(context) {
       const page = await context.newPage();
+      page.on("response", (response) => {
+        if (response.status() < 400) return;
+        const url = new URL(response.url());
+        const request = response.request();
+        // Omit query strings, request bodies and headers from CI diagnostics.
+        const target = url.origin === origin ? url.pathname : url.origin;
+        failedResponses.push(`${response.status()} ${request.method()} ${request.resourceType()} ${target}`);
+        if (failedResponses.length > 100) failedResponses.shift();
+      });
       page.on("pageerror", (error) => pageErrors.push(error.message));
       page.on("console", (message) => {
         const text = message.text();
@@ -136,6 +158,9 @@ export async function createHarness({ label = "m1-e2e", seed } = {}) {
       signIn,
       pageErrors,
       consoleErrors,
+      reportFailures: (t) => {
+        for (const line of new Set(failedResponses)) t.diagnostic(line);
+      },
       logs: () => logs,
       newContext: () => browser.newContext(),
       close,

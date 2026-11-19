@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { Link, useLoaderData, useLocation } from "react-router";
 import {
   InboxIcon,
   KeyRoundIcon,
@@ -28,18 +28,20 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui
 import { Input } from "~/components/ui/input";
 import { Skeleton } from "~/components/ui/skeleton";
 import { isSuperadmin, roleLabel } from "~/lib/roles";
+import { appPolicy } from "~/lib/app-policy";
 import type { Route } from "./+types/auth";
 
-export function loader({ request }: Route.LoaderArgs) {
-  if (!import.meta.env.DEV || new URL(request.url).hostname !== "127.0.0.1") {
+export function loader({ context, params }: Route.LoaderArgs) {
+  const policy = appPolicy(context);
+  if (!policy.auth || (params.mode === "register" && !policy.registration)) {
     throw new Response("No encontrado", { status: 404 });
   }
-  return null;
+  return { registration: policy.registration, mailbox: policy.mailbox };
 }
 
 export const headers = () => ({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
 export const meta = () => [
-  { title: "Cuenta local | iVytrina" },
+  { title: "Cuenta | iVytrina" },
   { name: "referrer", content: "no-referrer" },
 ];
 
@@ -78,6 +80,7 @@ const modes = {
 };
 
 export default function LocalAccount() {
+  const { registration, mailbox } = useLoaderData<typeof loader>();
   const location = useLocation();
   const mode = (
     location.pathname.endsWith("/register")
@@ -315,16 +318,20 @@ export default function LocalAccount() {
             <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/auth/login" onClick={() => setNotice(null)}>
               Iniciar sesión
             </Link>
-            <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/auth/register" onClick={() => setNotice(null)}>
-              Crear cuenta
-            </Link>
+            {registration ? (
+              <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/auth/register" onClick={() => setNotice(null)}>
+                Crear cuenta
+              </Link>
+            ) : null}
             <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/auth/forgot" onClick={() => setNotice(null)}>
               Recuperar contraseña
             </Link>
-            <Link className="group inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline" to="/local-mailbox">
-              <MotionIcon icon={InboxIcon} motion="navigate" className="size-3.5" />
-              Buzón local
-            </Link>
+            {mailbox ? (
+              <Link className="group inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline" to="/local-mailbox">
+                <MotionIcon icon={InboxIcon} motion="navigate" className="size-3.5" />
+                Buzón local
+              </Link>
+            ) : null}
           </nav>
         </CardFooter>
       </Card>

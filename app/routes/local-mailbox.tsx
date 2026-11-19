@@ -16,10 +16,10 @@ import {
 } from "~/components/ui/card";
 import { Skeleton } from "~/components/ui/skeleton";
 import type { Route } from "./+types/local-mailbox";
+import { appPolicy } from "~/lib/app-policy";
 
-export function loader({ request }: Route.LoaderArgs) {
-  if (!import.meta.env.DEV || new URL(request.url).hostname !== "127.0.0.1")
-    throw new Response("No encontrado", { status: 404 });
+export function loader({ context }: Route.LoaderArgs) {
+  if (!appPolicy(context).mailbox) throw new Response("No encontrado", { status: 404 });
   return null;
 }
 export const headers = () => ({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });

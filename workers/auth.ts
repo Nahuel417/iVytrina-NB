@@ -1,6 +1,14 @@
 import { betterAuth } from "better-auth";
 
-export function createLocalAuth(database: D1Database, secret: string, origin: string) {
+export type AuthOptions = {
+  /** Public sign-up. Disabled outside local development. */
+  disableSignUp?: boolean;
+  /** HTTPS deployments must use secure, prefixed session cookies. */
+  secureCookies?: boolean;
+};
+
+export function createLocalAuth(database: D1Database, secret: string, origin: string, options: AuthOptions = {}) {
+  const secure = options.secureCookies ?? origin.startsWith("https://");
   return betterAuth({
     database,
     secret,
@@ -15,6 +23,7 @@ export function createLocalAuth(database: D1Database, secret: string, origin: st
     session: { cookieCache: { enabled: false } },
     emailAndPassword: {
       enabled: true,
+      disableSignUp: options.disableSignUp ?? false,
       minPasswordLength: 12,
       requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
@@ -30,7 +39,10 @@ export function createLocalAuth(database: D1Database, secret: string, origin: st
       },
     },
     rateLimit: { enabled: true, window: 60, max: 30 },
-    advanced: { defaultCookieAttributes: { httpOnly: true, sameSite: "lax" } },
+    advanced: {
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", ...(secure ? { secure: true } : {}) },
+      ...(secure ? { useSecureCookies: true } : {}),
+    },
   });
 }
 

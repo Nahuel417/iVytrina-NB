@@ -12,6 +12,7 @@ Plataforma web mobile-first que conecta comercios que venden productos Apple con
 4. `docs/03-backlog-mvp.md`: historias HU-01 a HU-46, prioridad, aceptación y dependencias.
 5. `docs/04-roadmap-y-validacion.md`: secuencia de entregas y definición de terminado.
 6. `docs/05-decisiones-y-pendientes.md`: arquitectura aprobada, ambientes, autenticación, decisiones confirmadas y cuestiones abiertas.
+7. `docs/07-staging.md`: preparación local de staging, política de entornos, migraciones y pasos remotos pendientes.
 
 ## Arquitectura aprobada
 - Monolito modular con React Router en modo framework, SSR y TypeScript.
@@ -64,6 +65,25 @@ pnpm audit
 $env:SMOKE_MODE = "preview"
 try { pnpm test } finally { Remove-Item Env:SMOKE_MODE }
 ```
+
+### Flujo Git y CI/CD acordado
+
+**Actualización:** el flujo definitivo requiere PR `develop → staging` y CD posterior al merge, no por push directo. Ambos despliegues siguen bloqueados. Ver [runbook vigente](docs/08-cicd.md); las referencias anteriores a push directo quedan sustituidas.
+
+CI solo en PR a `develop` o `main` (abierto, actualizado o reabierto), en Windows. Ningún push ejecuta CI por sí solo. Staging no repite la suite; producción queda preparada para PR mergeado de `staging` a `main`. GitHub Free privado no impone estas reglas de rama.
+
+### Comprobar staging local
+
+La configuración de staging se prepara y verifica sin crear recursos remotos. Ver `docs/07-staging.md`. Resumen:
+
+```powershell
+$env:CLOUDFLARE_ENV = "staging"
+try { pnpm run build } finally { Remove-Item Env:CLOUDFLARE_ENV }
+node node_modules/wrangler/bin/wrangler.js deploy --dry-run --config build/server/wrangler.json
+pnpm test:preview
+```
+
+`pnpm test:preview` comprueba HTTP Basic Auth sobre SSR, APIs y assets usando un D1 temporal con las migraciones aplicadas. No crea nada en Cloudflare.
 
 ### Instalación controlada
 `pnpm-workspace.yaml` aplica el override de `undici` 7.30.1 a todas las ramas del árbol: el override raíz de npm no es suficiente para pnpm. La excepción evita la versión vulnerable que arrastra el plugin Cloudflare 1.65.0; revisarla cuando sus dependencias incorporen la corrección.
