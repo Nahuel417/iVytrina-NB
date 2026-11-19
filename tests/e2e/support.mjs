@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { cp, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { chromium } from "@playwright/test";
 
@@ -21,8 +22,19 @@ async function freePort() {
  * launches Edge. Every runtime artifact stays in the scratch directory.
  */
 export async function createHarness({ label = "m1-e2e", seed } = {}) {
-  const scratch = await mkdtemp(join(await realpath(tmpdir()), `${label}-`));
   const root = new URL("../../", import.meta.url);
+  let scratchParent = await realpath(tmpdir());
+  if (process.platform === "win32") {
+    const volume = (directory) => parse(directory).root.toLowerCase();
+    const dependencies = await realpath(new URL("node_modules", root));
+    // Vite's CSS rebasing can emit malformed font URLs across Windows volumes.
+    if (volume(scratchParent) !== volume(dependencies)) {
+      // Keep the isolated project outside the checkout and on its volume.
+      scratchParent = await realpath(fileURLToPath(new URL("../", root)));
+      assert.equal(volume(scratchParent), volume(dependencies), "E2E workspace and dependencies must share a Windows volume");
+    }
+  }
+  const scratch = await mkdtemp(join(scratchParent, `${label}-`));
   let child;
   let browser;
   let logs = "";
