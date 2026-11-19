@@ -50,7 +50,17 @@ test("requires staging resources, worker-first assets and previews explicitly of
 test("workflow triggers and deployment interlocks remain fixed", () => {
   const workflow = name => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8");
   assert.match(workflow("ci"), /on:\s+pull_request:\s+branches: \[develop, main\]\s+types: \[opened, synchronize, reopened\]/);
-  assert.deepEqual(workflow("ci").match(/runs-on: [^\r\n]+/g), ["runs-on: windows-latest"]);
+  const ci = workflow("ci");
+  assert.deepEqual([...ci.matchAll(/^  (\w+):\r?\n    runs-on: windows-latest$/gm)].map(match => match[1]), ["verify", "e2e", "db"]);
+  assert.doesNotMatch(ci, /^    needs:|^  push:/m);
+  const scripts = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).scripts;
+  const jobs = { verify: ["test:verify"], e2e: ["test:e2e", "test:preview"], db: ["test:db"] };
+  const files = { verify: ["package-manager", "smoke", "cicd", "basic-auth"], e2e: ["e2e/m1", "e2e/m1-journey", "staging-guard"], db: ["auth", "commerces", "d1-migrations"] };
+  for (const [job, commands] of Object.entries(jobs)) {
+    const body = ci.split(`\n  ${job}:`)[1].split(/\n  \w+:/)[0];
+    assert.deepEqual([...body.matchAll(/- run: pnpm (test[^\s]*)/g)].map(match => match[1]), commands);
+    assert.deepEqual(commands.flatMap(key => scripts[key].match(/tests\/[^\s]+\.test\.mjs/g)).sort(), files[job].map(name => `tests/${name}.test.mjs`).sort());
+  }
   for (const [name, branch] of [["deploy-staging", "staging"], ["deploy-production", "main"]]) {
     const text = workflow(name);
     assert.ok(text.includes(`branches: [${branch}]`));

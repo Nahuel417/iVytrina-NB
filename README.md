@@ -68,6 +68,10 @@ try { pnpm test } finally { Remove-Item Env:SMOKE_MODE }
 
 ### Flujo Git y CI/CD acordado
 
+CI se divide en tres jobs independientes en Windows: `verify`, `e2e` y `db`.
+Los comandos para reproducirlos están en [el runbook de CI/CD](docs/08-cicd.md).
+`pnpm test` mantiene su alcance para desarrollo local.
+
 **Actualización:** el flujo definitivo requiere PR `develop → staging` y CD posterior al merge, no por push directo. Ambos despliegues siguen bloqueados. Ver [runbook vigente](docs/08-cicd.md); las referencias anteriores a push directo quedan sustituidas.
 
 CI solo en PR a `develop` o `main` (abierto, actualizado o reabierto), en Windows. Ningún push ejecuta CI por sí solo. Staging no repite la suite; producción queda preparada para PR mergeado de `staging` a `main`. GitHub Free privado no impone estas reglas de rama.
