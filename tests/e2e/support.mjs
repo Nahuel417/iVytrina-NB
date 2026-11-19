@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cp, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
@@ -21,7 +21,7 @@ async function freePort() {
  * launches Edge. Every runtime artifact stays in the scratch directory.
  */
 export async function createHarness({ label = "m1-e2e", seed } = {}) {
-  const scratch = await mkdtemp(join(tmpdir(), `${label}-`));
+  const scratch = await mkdtemp(join(await realpath(tmpdir()), `${label}-`));
   const root = new URL("../../", import.meta.url);
   let child;
   let browser;
