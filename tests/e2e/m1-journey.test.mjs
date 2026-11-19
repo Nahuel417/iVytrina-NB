@@ -5,7 +5,7 @@ import { createHarness, password } from "./support.mjs";
 const ownerEmail = "journey-owner@example.test";
 const newPassword = "Journey-replacement-password-947!";
 
-test("M1 journey: public request, verified account, assisted intake and owner edit", { timeout: 240000 }, async () => {
+test("M1 journey: public request, verified account, assisted intake and owner edit", { timeout: 240000 }, async (t) => {
   const h = await createHarness({
     label: "m1-journey",
     seed: `
@@ -62,9 +62,15 @@ test("M1 journey: public request, verified account, assisted intake and owner ed
     await admin.getByRole("heading", { name: "Journey Shop", exact: true }).waitFor();
     await admin.getByRole("link", { name: "Dar de alta" }).click();
     await admin.getByRole("heading", { name: "Dar de alta un comercio" }).waitFor();
-    await admin.getByText(ownerEmail).last().waitFor();
+    // The request already displays the email; wait for the verified account card.
+    await admin.locator("p.font-medium").and(admin.getByText("Journey Owner", { exact: true })).waitFor();
     await admin.getByLabel("Dirección pública").fill("Av. Siempre Viva 742");
-    await admin.getByRole("button", { name: "Confirmar alta aprobada" }).click();
+    const [conversion] = await Promise.all([
+      admin.waitForResponse((response) => response.request().method() === "POST" &&
+        /^\/api\/admin\/requests\/[^/]+\/convert$/.test(new URL(response.url()).pathname), { timeout: 20000 }),
+      admin.getByRole("button", { name: "Confirmar alta aprobada" }).click(),
+    ]);
+    assert.ok(conversion.ok(), `Assisted intake returned HTTP ${conversion.status()}`);
     await admin.waitForURL(/\/commerces\/[a-f0-9-]+\?from=admin/, { timeout: 20000 });
     const journeyId = new URL(admin.url()).pathname.split("/").pop();
     assert.ok(journeyId, "Assisted intake must redirect to the created commerce");
@@ -134,6 +140,9 @@ test("M1 journey: public request, verified account, assisted intake and owner ed
     assert.deepEqual(h.consoleErrors, [], "Browser console must stay clean apart from expected permission probes");
     assert.doesNotMatch(h.logs(), new RegExp(password.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     assert.doesNotMatch(h.logs(), new RegExp(newPassword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  } catch (error) {
+    h.reportFailures(t);
+    throw error;
   } finally {
     await h.close();
   }

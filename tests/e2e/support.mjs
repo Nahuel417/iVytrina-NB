@@ -99,9 +99,19 @@ export async function createHarness({ label = "m1-e2e", seed } = {}) {
 
     const pageErrors = [];
     const consoleErrors = [];
+    const failedResponses = [];
 
     async function newPage(context) {
       const page = await context.newPage();
+      page.on("response", (response) => {
+        if (response.status() < 400) return;
+        const url = new URL(response.url());
+        const request = response.request();
+        // Omit query strings, request bodies and headers from CI diagnostics.
+        const target = url.origin === origin ? url.pathname : url.origin;
+        failedResponses.push(`${response.status()} ${request.method()} ${request.resourceType()} ${target}`);
+        if (failedResponses.length > 100) failedResponses.shift();
+      });
       page.on("pageerror", (error) => pageErrors.push(error.message));
       page.on("console", (message) => {
         const text = message.text();
@@ -136,6 +146,9 @@ export async function createHarness({ label = "m1-e2e", seed } = {}) {
       signIn,
       pageErrors,
       consoleErrors,
+      reportFailures: (t) => {
+        for (const line of new Set(failedResponses)) t.diagnostic(line);
+      },
       logs: () => logs,
       newContext: () => browser.newContext(),
       close,

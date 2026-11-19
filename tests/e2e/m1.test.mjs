@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createHarness, password } from "./support.mjs";
 
-test("M1 acceptance: approval, two tabs, profile and suspension", { timeout: 240000 }, async () => {
+test("M1 acceptance: approval, two tabs, profile and suspension", { timeout: 240000 }, async (t) => {
   const h = await createHarness({
     label: "m1-e2e",
     seed: `
@@ -90,6 +90,9 @@ test("M1 acceptance: approval, two tabs, profile and suspension", { timeout: 240
     assert.deepEqual(h.pageErrors, [], "Browser must not raise uncaught errors");
     assert.deepEqual(h.consoleErrors, [], "Browser console must stay clean apart from expected conflicts and rate limits");
     assert.doesNotMatch(h.logs(), new RegExp(password));
+  } catch (error) {
+    h.reportFailures(t);
+    throw error;
   } finally {
     await h.close();
   }
