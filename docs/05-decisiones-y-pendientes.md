@@ -30,6 +30,15 @@
 - La migración local es aditiva: `pnpm commerce:setup` agrega columnas y tablas faltantes sin borrar cuentas ni comercios. Provincia/ciudad normalizadas, logo en R2, Google, correo real y antiabuso de infraestructura siguen pendientes.
 - M1 continúa parcial: este cierre es local y no acredita las integraciones externas ni un despliegue productivo.
 
+### Preparación local de staging (opción B)
+- Se aprobó un staging funcional controlado: autenticación, comercios y administración habilitados solo con `APP_ENV=staging`, protegidos por HTTP Basic Auth temporal, con registro público y buzón local deshabilitados y datos exclusivamente sintéticos.
+- La política de entorno se resuelve en runtime (`APP_ENV`) y deniega por defecto. `APP_ENV=local` exige además hostname loopback, de modo que un despliegue remoto no hereda herramientas locales. Producción sigue sin configurar y deniega toda capacidad privada.
+- Los assets de staging pasan por el Worker (`assets.run_worker_first` + binding `ASSETS`) para que el guard no pueda eludirse; esa configuración no se traslada a producción.
+- Migraciones D1 versionadas en `migrations/` (Better Auth y comercios), comprobadas sobre una base local vacía. La aplicación remota queda como operación separada y autorizada.
+- Worker staging: `ivytrina-social-staging`, con nombre explícito sin cambiar `apple-marketplace-local` ni sus datos locales. D1 staging: `ivytrina-nb-staging`, todavía con identificador ficticio hasta autorizar su creación remota. R2 queda postergado: staging no declara binding `MEDIA` ni requiere bucket o suscripción. Observability se limita a logs básicos, sin trazas pagas.
+- Workflows preparados en `.github/workflows`, no ejecutados en GitHub. Ver el flujo vigente en `docs/08-cicd.md`.
+- Sin commits, push, PR, despliegues, secretos remotos ni facturación en esta fase. Ver `docs/07-staging.md`.
+
 ## Arquitectura A aprobada
 | Área | Decisión |
 |---|---|
@@ -81,8 +90,7 @@ La aprobación selecciona tecnologías, no acredita pruebas de compatibilidad, r
 - Usar ODD y TDD cuando exista un comportamiento determinista comprobable; verificación proporcional al riesgo. No adoptar SDD ni ceremonias redundantes.
 - Gestor de paquetes: pnpm 10.18.3 fijado en `packageManager`, con `pnpm-lock.yaml` como único lockfile. Instalación reproducible mediante `pnpm install --frozen-lockfile`; scripts de dependencias permitidos solo para `esbuild` y `workerd`, con fallo ante scripts nuevos no revisados. Override nativo de pnpm para `undici` 7.30.1; no mezclar instalaciones npm/pnpm.
 - Repositorio privado en GitHub Free, con un único desarrollador y sin aprobaciones obligatorias de terceros.
-- Flujo: `feat/*`, `fix/*`, `chore/*` → PR a `develop` → PR a `staging` → PR a `main`. Los PR, commits, push, merges y promociones requieren autorización explícita; no habilitar auto-merge.
-- CI de PR exclusivamente en Windows y sin credenciales de despliegue. `develop` no despliega. Tras un merge autorizado a `staging` o `main`, validar el commit resultante y desplegar con Wrangler al ambiente correspondiente solo si CI pasa y el cambio procede del PR esperado. Un push directo no debe desplegar.
+- El flujo vigente y sus condiciones de activación están en `docs/08-cicd.md`. Ambos jobs de despliegue siguen bloqueados; producción no está configurada y las migraciones quedan separadas.
 - GitHub Free privado no impone estas condiciones mediante protecciones de ramas: el control previo al merge es manual; el bloqueo de despliegue por CI fallido debe implementarse en el workflow.
 - Minimizar minutos con un job de validación sin matrices innecesarias, caché de dependencias y cancelación de validaciones obsoletas. No duplicar validaciones por PR y push de una rama de trabajo; la validación del commit integrado antes de desplegar sí es intencional. No cancelar despliegues en curso; serializarlos por ambiente.
 - No usar Workers Builds ni previews por rama. Evitar uso facturable adicional; verificar los controles de facturación antes de habilitar Actions. Agotar la cuota detiene CI y despliegues, no autoriza omitir controles ni pagar.

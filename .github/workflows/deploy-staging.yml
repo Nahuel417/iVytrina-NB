@@ -1,0 +1,87 @@
+name: Deploy staging
+
+on:
+  pull_request:
+    branches: [staging]
+    types: [closed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# Serialize deploys without cancelling one in progress.
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Activation requires explicit authorization after branch-policy review.
+    if: ${{ false }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      - name: Require authorized merged PR
+        shell: pwsh
+        env:
+          ELIGIBLE: ${{ github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'staging' && github.event.pull_request.head.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository }}
+        run: if ($env:ELIGIBLE -ne 'true') { throw 'Not an authorized promotion' }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+
+      - name: Admit exact current integrated tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/validate-staging-deploy.mjs
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build staging Worker
+        run: pnpm run build
+        env:
+          CLOUDFLARE_ENV: staging
+
+      - name: Validate staging target
+        run: node scripts/validate-staging-deploy.mjs config
+
+      - name: Dry run
+        run: node node_modules/wrangler/bin/wrangler.js deploy --dry-run --config build/server/wrangler.json
+
+      # Remote D1 migrations are a separate, manually authorized operation.
+      - name: Check whether the integrated SHA is already serving
+        id: replay
+        run: node scripts/validate-staging-deploy.mjs replay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_STAGING_ACCOUNT_ID }}
+
+      - name: Reject stale candidate immediately before deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/validate-staging-deploy.mjs
+
+      - name: Deploy
+        if: steps.replay.outputs.already_active == 'false'
+        shell: pwsh
+        run: |
+          "Integrated SHA: $env:CANDIDATE_SHA" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          node node_modules/wrangler/bin/wrangler.js deploy --config build/server/wrangler.json --tag $env:CANDIDATE_SHA 2>&1 | Tee-Object -Variable deployment
+          if ($LASTEXITCODE -ne 0) { throw 'Deployment failed; inspect active version before retrying' }
+          $deployment | Out-File -Append $env:GITHUB_STEP_SUMMARY
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_STAGING_ACCOUNT_ID }}

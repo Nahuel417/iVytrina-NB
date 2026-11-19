@@ -85,7 +85,7 @@ test("local Worker serves SSR HTML, client assets and a 404", { timeout: 90000 }
 test("bootstrap dependency versions are exact and match the lockfile", async () => {
   const { readFile } = await import("node:fs/promises");
   const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-  const lock = await readFile(new URL("../pnpm-lock.yaml", import.meta.url), "utf8");
+  const lock = (await readFile(new URL("../pnpm-lock.yaml", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
   const expected = {
     dependencies: {
       "better-auth": "1.7.14",

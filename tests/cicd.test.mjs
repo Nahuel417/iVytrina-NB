@@ -1,0 +1,62 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { activeTagMatches, reconcilePR, validateConfig, validateEvent, validateRevision } from "../scripts/validate-staging-deploy.mjs";
+
+test("only a same-repository develop to staging merged PR is admitted", () => {
+  const repository = "example/private";
+  const sha = "a".repeat(40);
+  const event = { action: "closed", pull_request: { merged: true, merge_commit_sha: sha, base: { ref: "staging", repo: { full_name: repository } }, head: { ref: "develop", sha, repo: { full_name: repository } } } };
+  assert.equal(validateEvent(event, repository, sha), sha);
+  event.number = 7;
+  const live = { ...event.pull_request, number: 7 };
+  reconcilePR(event, live, repository, sha);
+  assert.throws(() => reconcilePR(event, { ...live, merged: false }, repository, sha));
+  assert.throws(() => reconcilePR(event, { ...live, number: 8 }, repository, sha));
+  for (const mutate of [e => e.action = "opened", e => e.pull_request.merged = false, e => e.pull_request.base.ref = "main", e => e.pull_request.head.ref = "other", e => e.pull_request.head.repo.full_name = "fork/private", e => e.pull_request.merge_commit_sha = "b".repeat(40)]) {
+    const invalid = structuredClone(event);
+    mutate(invalid);
+    assert.throws(() => validateEvent(invalid, repository, sha));
+  }
+});
+
+test("rejects a wrong checkout, different tree, or stale tip", () => {
+  validateRevision("sha", "sha", "tree", "tree", "sha");
+  for (const index of [1, 2, 4]) {
+    const args = ["sha", "sha", "tree", "tree", "sha"];
+    args[index] = "wrong";
+    assert.throws(() => validateRevision(...args));
+  }
+});
+
+test("skips only the matching fully active Cloudflare version", () => {
+  const deployment = { versions: [{ version_id: "version", percentage: 100 }] };
+  const version = { id: "version", annotations: { "workers/tag": "sha" } };
+  assert.equal(activeTagMatches(deployment, version, "sha"), true);
+  assert.equal(activeTagMatches(deployment, version, "other"), false);
+  assert.throws(() => activeTagMatches(deployment, { ...version, id: "wrong" }, "sha"));
+  assert.throws(() => activeTagMatches({ versions: [...deployment.versions, ...deployment.versions] }, version, "sha"));
+});
+
+test("requires staging resources, worker-first assets and previews explicitly off", () => {
+  const source = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url)));
+  const config = { ...source.env.staging, targetEnvironment: "staging" };
+  validateConfig(config);
+  for (const patch of [{ preview_urls: true }, { name: "production" }, { d1_databases: [] }, { r2_buckets: [{}] }, { assets: { binding: "ASSETS", run_worker_first: false } }, { routes: ["example.test/*"] }, { d1_databases: [{ ...config.d1_databases[0], database_id: "wrong" }] }]) {
+    assert.throws(() => validateConfig({ ...config, ...patch }));
+  }
+});
+
+test("workflow triggers and deployment interlocks remain fixed", () => {
+  const workflow = name => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8");
+  assert.match(workflow("ci"), /on:\s+pull_request:\s+branches: \[develop, main\]\s+types: \[opened, synchronize, reopened\]/);
+  assert.deepEqual(workflow("ci").match(/runs-on: [^\r\n]+/g), ["runs-on: windows-latest"]);
+  for (const [name, branch] of [["deploy-staging", "staging"], ["deploy-production", "main"]]) {
+    const text = workflow(name);
+    assert.ok(text.includes(`branches: [${branch}]`));
+    assert.match(text, /on:\s+pull_request:[\s\S]*?types: \[closed\]/);
+    assert.doesNotMatch(text, /^  (push|workflow_dispatch|pull_request_target):/m);
+    assert.match(text, /^    if: \$\{\{ false \}\}\s*$/m);
+    assert.doesNotMatch(text, /--secrets-file|migrations apply|pnpm test/);
+  }
+});
