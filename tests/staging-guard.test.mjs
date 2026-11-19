@@ -161,6 +161,8 @@ test("staging Worker requires HTTP Basic Auth before SSR, APIs and assets", { ti
       `STAGING_BASIC_USER:${USER}`,
       "--var",
       `STAGING_BASIC_PASS:${PASS}`,
+      "--var",
+      "AUTH_SECRET:synthetic-preview-auth-fixture-not-for-deployment",
     ],
     {
       env: { ...process.env, CI: "true", WRANGLER_SEND_METRICS: "false" },
