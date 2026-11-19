@@ -27,10 +27,10 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import type { Route } from "./+types/commerce-request";
+import { appPolicy } from "~/lib/app-policy";
 
-export function loader({ request }: Route.LoaderArgs) {
-  if (!import.meta.env.DEV || new URL(request.url).hostname !== "127.0.0.1")
-    throw new Response("No encontrado", { status: 404 });
+export function loader({ context }: Route.LoaderArgs) {
+  if (!appPolicy(context).publicIntake) throw new Response("No encontrado", { status: 404 });
   return null;
 }
 

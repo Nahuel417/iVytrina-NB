@@ -9,7 +9,12 @@ import {
   ScrollRestoration,
 } from "react-router";
 import type { Route } from "./+types/root";
+import { appPolicy } from "./lib/app-policy";
 import "./app.css";
+
+export function loader({ context }: Route.LoaderArgs) {
+  return { mailbox: appPolicy(context).mailbox };
+}
 
 export function Layout({ children }: { children: ReactNode }) {
   return (

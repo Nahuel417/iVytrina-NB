@@ -1,6 +1,9 @@
 import { createRequestHandler, RouterContextProvider } from "react-router";
-import { createLocalAuth, isLoopback, mailboxAllowed } from "./auth";
+import { appPolicyContext } from "../app/lib/app-policy";
+import { createLocalAuth, mailboxAllowed } from "./auth";
+import { checkStagingBasicAuth } from "./basic-auth";
 import { handleCommerceRequest, localSession } from "./commerces";
+import { resolveAppPolicy } from "./env-policy";
 import { isSuperadmin } from "../app/lib/roles";
 
 const handleRequest = createRequestHandler(
@@ -8,21 +11,56 @@ const handleRequest = createRequestHandler(
   import.meta.env.MODE,
 );
 
+type AssetsBinding = { fetch(request: Request): Promise<Response> };
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const local = import.meta.env.DEV && isLoopback(request);
-    if (path === "/api/commerce-requests" || path.startsWith("/api/admin/") || path === "/api/commerces" || path.startsWith("/api/commerces/")) {
-      if (!local) return new Response(null, { status: 404 });
-      return handleCommerceRequest(request, env);
+    const policy = resolveAppPolicy(env, url.hostname, import.meta.env.DEV);
+
+    // Temporary staging protection. It runs before SSR, assets and every API
+    // so no route can bypass it, and it fails closed when unconfigured.
+    const blocked = await checkStagingBasicAuth(request, env, policy);
+    if (blocked) return blocked;
+
+    // The Basic credentials were consumed by the guard. They must not travel
+    // to assets, SSR or the application APIs; Better Auth reads cookies, not
+    // this header, so nothing downstream needs it.
+    let downstream = request;
+    if (policy.basicAuth) {
+      const headers = new Headers(request.headers);
+      headers.delete("Authorization");
+      downstream = new Request(request, { headers }) as unknown as typeof request;
+    }
+
+    // With assets.run_worker_first the Worker also receives static files.
+    // They are served only after the guard above.
+    const assets = (env as unknown as { ASSETS?: AssetsBinding }).ASSETS;
+    if (
+      policy.assetsThroughWorker &&
+      assets &&
+      !path.startsWith("/api/") &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      const asset = await assets.fetch(downstream);
+      if (asset.status !== 404) return asset;
+    }
+
+    if (path === "/api/commerce-requests") {
+      if (!policy.publicIntake) return new Response(null, { status: 404 });
+      return handleCommerceRequest(downstream, env);
+    }
+    if (path.startsWith("/api/admin/") || path === "/api/commerces" || path.startsWith("/api/commerces/")) {
+      if (!policy.commerces) return new Response(null, { status: 404 });
+      return handleCommerceRequest(downstream, env);
     }
     const superadminPage = path === "/admin/applications" || path === "/admin/requests" || path.startsWith("/admin/requests/");
     const privateCommerce = path === "/commerces/mine" || (path.startsWith("/commerces/") && path !== "/commerces/new");
     if (superadminPage || privateCommerce) {
-      if (!local) return new Response(null, { status: 404 });
+      if (!(superadminPage ? policy.admin : policy.commerces)) return new Response(null, { status: 404 });
       try {
-        const session = await localSession(request, env);
+        const session = await localSession(downstream, env);
         if (!session) {
           const login = new URL("/auth/login", request.url);
           login.searchParams.set("next", path + url.search);
@@ -31,26 +69,35 @@ export default {
         if (superadminPage && !isSuperadmin(session.user.role)) {
           return Response.redirect(new URL("/commerces/mine", request.url), 303);
         }
-      } catch { return new Response("Autenticación local no disponible", { status: 503, headers: { "Cache-Control": "no-store" } }); }
+      } catch { return new Response("Autenticación no disponible", { status: 503, headers: { "Cache-Control": "no-store" } }); }
     }
     if (path === "/api/local-mailbox") {
-      if (!local) return new Response(null, { status: 404 });
-      if (!mailboxAllowed(request) || request.method !== "GET") return new Response(null, { status: 403 });
+      if (!policy.mailbox) return new Response(null, { status: 404 });
+      if (!mailboxAllowed(downstream) || request.method !== "GET") return new Response(null, { status: 403 });
       const messages = await env.DB.prepare("SELECT email, kind, url FROM local_mail WHERE created_at > ? ORDER BY created_at DESC LIMIT 100")
         .bind(Date.now() - 60 * 60 * 1000).all();
       return Response.json(messages.results, { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
     }
     if (path.startsWith("/api/auth/")) {
-      if (!local || !env.AUTH_SECRET) return Response.json({ message: "La autenticación solo está configurada para desarrollo local. Ejecuta pnpm auth:setup." }, { status: 503 });
+      if (!policy.auth || !env.AUTH_SECRET) {
+        return Response.json({ message: "La autenticación no está disponible en este entorno." }, { status: 503 });
+      }
       try {
-        const response = await createLocalAuth(env.DB, env.AUTH_SECRET, new URL(request.url).origin).handler(request);
+        const response = await createLocalAuth(env.DB, env.AUTH_SECRET, new URL(request.url).origin, {
+          disableSignUp: !policy.registration,
+        }).handler(downstream);
         response.headers.set("Cache-Control", "no-store");
         response.headers.set("Referrer-Policy", "no-referrer");
         return response;
       } catch {
-        return Response.json({ message: "La autenticación no está disponible. Revisa la configuración local." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+        // No message, stack or credential detail: environment-level logs are
+        // enough to detect the failure without persisting sensitive data.
+        console.error("auth_handler_failed");
+        return Response.json({ message: "La autenticación no está disponible. Revisa la configuración del entorno." }, { status: 503, headers: { "Cache-Control": "no-store" } });
       }
     }
-    return handleRequest(request, new RouterContextProvider());
+    const context = new RouterContextProvider();
+    context.set(appPolicyContext, policy);
+    return handleRequest(downstream, context);
   },
 } satisfies ExportedHandler<CloudflareEnv>;
