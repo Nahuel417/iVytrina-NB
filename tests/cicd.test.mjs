@@ -66,7 +66,12 @@ test("workflow triggers and deployment interlocks remain fixed", () => {
     assert.ok(text.includes(`branches: [${branch}]`));
     assert.match(text, /on:\s+pull_request:[\s\S]*?types: \[closed\]/);
     assert.doesNotMatch(text, /^  (push|workflow_dispatch|pull_request_target):/m);
-    assert.match(text, /^    if: \$\{\{ false \}\}\s*$/m);
+    if (branch === "main") {
+      assert.match(text, /^    if: \$\{\{ false \}\}\s*$/m);
+    } else {
+      const guard = text.match(/^    if: >-\r?\n((?:      [^\r\n]+\r?\n)+)/m)?.[1];
+      assert.equal(guard?.trim().replace(/\s+/g, " "), "${{ github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'staging' && github.event.pull_request.head.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository }}");
+    }
     assert.doesNotMatch(text, /--secrets-file|migrations apply|pnpm test/);
   }
 });
