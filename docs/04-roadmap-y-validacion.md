@@ -1,5 +1,7 @@
 # 04 — Roadmap, dependencias y validación
 
+- [x] **M0.1 — CD automático de staging.** El merge del PR #6 publicó la versión `312facb6-12c9-432d-8dce-2c5f7deae080` (commit `8b99d112f16da10df1b6bc6ee35d876e3bb80ecb`). Se verificó el 100 % del tráfico, Basic Auth en SSR, assets y API, y producción sin despliegues.
+
 ## Secuencia recomendada
 Arquitectura A aprobada: React Router con SSR y TypeScript, Cloudflare Workers, D1, R2 y Better Auth. El diseño definitivo de datos, seguridad y UX/UI sigue pendiente de aprobación. La implementación, las instalaciones y los despliegues requieren autorización explícita.
 
