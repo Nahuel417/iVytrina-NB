@@ -14,10 +14,12 @@ test("versioned D1 migrations create an integral local schema and enforce constr
   const query = sql => JSON.parse(d1(["execute"], "--json", "--command", sql))[0].results;
   try {
     d1(["migrations", "apply"]);
-    assert.deepEqual(query("SELECT name FROM d1_migrations ORDER BY id").map(row => row.name), ["0001_auth.sql", "0002_commerce.sql"]);
+    assert.deepEqual(query("SELECT name FROM d1_migrations ORDER BY id").map(row => row.name), ["0001_auth.sql", "0002_commerce.sql", "0003_instagram.sql"]);
     const schema = query("SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('_cf_KV', '_cf_METADATA', 'd1_migrations') ORDER BY name");
-    assert.deepEqual(schema.filter(row => row.type === "table").map(row => row.name), ["account", "branch", "commerce", "commerce_action", "commerce_edit", "commerce_request", "commerce_request_action", "commerce_suspension", "local_mail", "session", "user", "verification"]);
-    assert.equal(schema.filter(row => row.type === "index").length, 10);
+    assert.deepEqual(schema.filter(row => row.type === "table").map(row => row.name), ["account", "branch", "commerce", "commerce_action", "commerce_edit", "commerce_request", "commerce_request_action", "commerce_suspension", "instagram_connection", "instagram_intent", "instagram_state", "local_mail", "session", "user", "verification"]);
+    assert.equal(schema.filter(row => row.type === "index").length, 14);
+    assert.deepEqual(schema.filter(row => row.type === "index" && row.name.startsWith("instagram_")).map(row => row.name),
+      ["instagram_intent_commerce", "instagram_intent_pending", "instagram_state_commerce", "instagram_state_expiry"]);
     assert.ok(Object.values(query("PRAGMA quick_check")[0]).includes("ok"));
     query("INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES ('owner','Fixture','owner@example.test',1,1,1)");
     const insert = (owner, status) => `INSERT INTO commerce (id,owner_id,name,whatsapp,status,write_token,created_at) VALUES ('shop','${owner}','Fixture','123','${status}','version',1)`;
