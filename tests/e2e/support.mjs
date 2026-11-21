@@ -21,7 +21,7 @@ async function freePort() {
  * Creates an isolated project copy, seeds it, starts the local Worker and
  * launches Edge. Every runtime artifact stays in the scratch directory.
  */
-export async function createHarness({ label = "m1-e2e", seed } = {}) {
+export async function createHarness({ label = "m1-e2e", seed, instagram = false } = {}) {
   const root = new URL("../../", import.meta.url);
   let scratchParent = await realpath(tmpdir());
   if (process.platform === "win32") {
@@ -67,6 +67,12 @@ export async function createHarness({ label = "m1-e2e", seed } = {}) {
     for (const command of [["scripts/local-auth.mjs", "setup"], ["scripts/local-commerce.mjs", "setup"]]) {
       const result = run(...command);
       assert.equal(result.status, 0, result.stderr);
+    }
+    if (instagram) {
+      const vars = await import('node:fs/promises');
+      const { randomBytes } = await import('node:crypto');
+      await vars.appendFile(join(scratch, '.dev.vars'), `\nINSTAGRAM_KEY_V1=${randomBytes(32).toString('base64')}\n`);
+      await cp(new URL('migrations/0003_instagram.sql', root), join(scratch, 'instagram.sql'));
     }
     if (seed) {
       await writeFile(join(scratch, "seed.mjs"), seed);

@@ -5,6 +5,7 @@ import { checkStagingBasicAuth } from "./basic-auth";
 import { handleCommerceRequest, localSession } from "./commerces";
 import { resolveAppPolicy } from "./env-policy";
 import { isSuperadmin } from "../app/lib/roles";
+import { handleInstagram } from "./instagram";
 
 const handleRequest = createRequestHandler(
   () => import("virtual:react-router/server-build"),
@@ -18,6 +19,8 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const policy = resolveAppPolicy(env, url.hostname, import.meta.env.DEV);
+    const instagramEnv: typeof env & { INSTAGRAM_KEY_V1?: string; INSTAGRAM_KEY_V2?: string } = env;
+    policy.instagramDemo = policy.env === 'local' && Boolean(instagramEnv.INSTAGRAM_KEY_V1 || instagramEnv.INSTAGRAM_KEY_V2);
 
     // Temporary staging protection. It runs before SSR, assets and every API
     // so no route can bypass it, and it fails closed when unconfigured.
@@ -47,6 +50,10 @@ export default {
       if (asset.status !== 404) return asset;
     }
 
+    if (path === "/api/instagram/callback" || /^\/api\/commerces\/[^/]+\/instagram(?:\/|$)/.test(path)) {
+      if (policy.env !== "local") return new Response(null, { status: 404 });
+      return handleInstagram(downstream, env);
+    }
     if (path === "/api/commerce-requests") {
       if (!policy.publicIntake) return new Response(null, { status: 404 });
       return handleCommerceRequest(downstream, env);

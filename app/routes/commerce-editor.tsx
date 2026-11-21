@@ -4,6 +4,9 @@ import { PlusIcon, RefreshCwIcon, SaveIcon } from "lucide-react";
 import { AppShell } from "~/components/app-shell";
 import { DetailSkeleton } from "~/components/loading";
 import { InlineAlert } from "~/components/inline-alert";
+import { InstagramPanel } from "~/components/instagram-panel";
+import { appPolicy } from "~/lib/app-policy";
+import { useLoaderData, type LoaderFunctionArgs } from "react-router";
 import { MotionIcon } from "~/components/motion-icon";
 import { PageHeader } from "~/components/page-header";
 import { StatusBadge } from "~/components/status-badge";
@@ -43,6 +46,7 @@ import { commerceRequest } from "~/lib/commerce-client";
 
 export const headers = () => ({ "Cache-Control": "no-store" });
 export const meta = () => [{ title: "Editar comercio | iVytrina" }];
+export const loader = ({ context }: LoaderFunctionArgs) => ({ instagram: appPolicy(context).instagramDemo === true });
 
 const emptyBranch = (): Branch => ({
   name: "",
@@ -62,6 +66,7 @@ export default function CommerceEditor() {
 function Editor({ id }: { id: string }) {
   const [searchParams] = useSearchParams();
   const fromAdmin = searchParams.get("from") === "admin";
+  const { instagram } = useLoaderData<typeof loader>();
   const [record, setRecord] = useState<Commerce | null>(null);
   const [name, setName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
@@ -427,6 +432,7 @@ function Editor({ id }: { id: string }) {
           </Card>
         </form>
       )}
+      {instagram && record && !fromAdmin && <InstagramPanel id={id} oauth={searchParams.get('instagram')} />}
     </AppShell>
   );
 }
