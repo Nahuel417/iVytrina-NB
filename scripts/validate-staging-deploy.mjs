@@ -20,7 +20,17 @@ export function validateEvent(event, repository, candidate) {
 export function validateConfig(c) {
   assert.equal(c.name, "ivytrina-social-staging");
   assert.equal(c.targetEnvironment, "staging");
-  assert.deepEqual(c.vars, { APP_ENV: "staging" });
+  const vars = c.vars;
+  assert.ok(vars && Object.getPrototypeOf(vars) === Object.prototype && vars.APP_ENV === "staging", "Invalid staging variables");
+  const keys = Object.keys(vars);
+  assert.ok(keys.includes("APP_ENV"), "Invalid staging variables");
+  if (keys.length !== 1) {
+    assert.ok(keys.length === 4 && ["INSTAGRAM_APP_ID", "INSTAGRAM_MODE", "INSTAGRAM_REDIRECT_URI"].every(key => keys.includes(key)), "Unexpected or incomplete staging variables");
+    assert.ok(vars.INSTAGRAM_MODE === "connect-only", "Invalid Instagram mode");
+    assert.ok(typeof vars.INSTAGRAM_APP_ID === "string" && /^[0-9]+$/.test(vars.INSTAGRAM_APP_ID) && !/\s/.test(vars.INSTAGRAM_APP_ID), "Invalid Instagram App ID");
+    assert.ok(vars.INSTAGRAM_REDIRECT_URI === "https://ivytrina-social-staging.banconahuel417.workers.dev/api/instagram/callback", "Invalid Instagram redirect URI");
+    assert.ok(c.observability?.redact_query_string === true, "Instagram connect-only requires query string redaction");
+  }
   assert.equal(c.assets?.binding, "ASSETS");
   assert.equal(c.assets?.run_worker_first, true);
   assert.equal(c.preview_urls, false);

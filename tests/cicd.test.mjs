@@ -47,6 +47,27 @@ test("requires staging resources, worker-first assets and previews explicitly of
   }
 });
 
+test("admits only complete connect-only Instagram staging variables", () => {
+  const source = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url)));
+  const config = { ...source.env.staging, targetEnvironment: "staging" };
+  const vars = { APP_ENV: "staging", INSTAGRAM_MODE: "connect-only", INSTAGRAM_APP_ID: "123", INSTAGRAM_REDIRECT_URI: "https://ivytrina-social-staging.banconahuel417.workers.dev/api/instagram/callback" };
+  validateConfig(config);
+  validateConfig({ ...config, vars, observability: { enabled: true, redact_query_string: true } });
+  for (const observability of [undefined, { enabled: true }, { enabled: true, redact_query_string: false }, { enabled: true, redact_query_string: "true" }]) {
+    assert.throws(() => validateConfig({ ...config, vars, observability }), /requires query string redaction/);
+  }
+  for (const key of Object.keys(vars)) {
+    const partial = { ...vars };
+    delete partial[key];
+    assert.throws(() => validateConfig({ ...config, vars: partial }));
+  }
+  for (const patch of [{ APP_ENV: "production" }, { INSTAGRAM_APP_ID: "123\n" }, { INSTAGRAM_APP_ID: 123 },
+    { INSTAGRAM_MODE: "publish" }, { INSTAGRAM_REDIRECT_URI: `${vars.INSTAGRAM_REDIRECT_URI}?x=1` },
+    { INSTAGRAM_APP_SECRET: "fixture" }, { INSTAGRAM_KEY_V1: "fixture" }, { INSTAGRAM_PUBLISH: "true" }]) {
+    assert.throws(() => validateConfig({ ...config, vars: { ...vars, ...patch } }), error => !error.message.includes("fixture"));
+  }
+});
+
 test("workflow triggers and deployment interlocks remain fixed", () => {
   const workflow = name => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8");
   assert.match(workflow("ci"), /on:\s+pull_request:\s+branches: \[develop, main\]\s+types: \[opened, synchronize, reopened\]/);

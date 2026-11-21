@@ -5,6 +5,9 @@ import { checkStagingBasicAuth } from "./basic-auth";
 import { handleCommerceRequest, localSession } from "./commerces";
 import { resolveAppPolicy } from "./env-policy";
 import { isSuperadmin } from "../app/lib/roles";
+import { handleInstagram } from "./instagram";
+import { resolveInstagramMode, type InstagramBindings } from "./instagram-mode";
+import { createRealInstagramProvider } from "./instagram-provider";
 
 const handleRequest = createRequestHandler(
   () => import("virtual:react-router/server-build"),
@@ -18,6 +21,10 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const policy = resolveAppPolicy(env, url.hostname, import.meta.env.DEV);
+    const instagramEnv: typeof env & InstagramBindings = env;
+    const mode = resolveInstagramMode(policy.env, instagramEnv, url);
+    policy.instagramDemo = mode === 'demo';
+    policy.instagramConnectOnly = mode === 'connect-only';
 
     // Temporary staging protection. It runs before SSR, assets and every API
     // so no route can bypass it, and it fails closed when unconfigured.
@@ -47,6 +54,15 @@ export default {
       if (asset.status !== 404) return asset;
     }
 
+    if (path === "/api/instagram/callback" || /^\/api\/commerces\/[^/]+\/instagram(?:\/|$)/.test(path)) {
+      if (mode === 'off') return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+      if (mode === 'connect-only') {
+        const provider = createRealInstagramProvider({ clientId: instagramEnv.INSTAGRAM_APP_ID!,
+          clientSecret: instagramEnv.INSTAGRAM_APP_SECRET!, callbackUrl: instagramEnv.INSTAGRAM_REDIRECT_URI! });
+        return handleInstagram(downstream, instagramEnv, provider, 'staging');
+      }
+      return handleInstagram(downstream, instagramEnv);
+    }
     if (path === "/api/commerce-requests") {
       if (!policy.publicIntake) return new Response(null, { status: 404 });
       return handleCommerceRequest(downstream, env);

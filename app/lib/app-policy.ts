@@ -11,6 +11,8 @@ export type AppEnv = "local" | "staging" | "production" | "unset";
 
 export type AppPolicy = {
   env: AppEnv;
+  instagramDemo?: boolean;
+  instagramConnectOnly?: boolean;
   /** Better Auth endpoints (`/api/auth/*`). */
   auth: boolean;
   /** Commerce APIs and owner pages. */
