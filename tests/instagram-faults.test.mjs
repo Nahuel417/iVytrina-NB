@@ -63,6 +63,41 @@ const connection = () => db.prepare('SELECT * FROM instagram_connection').first(
 const lookup = async id => (await call('', 'GET')).body.intents.find(item => item.id === id);
 const latch = () => { let release; const wait = new Promise(resolve => { release = resolve; }); return { wait, release }; };
 
+test('staging state is scoped, one-use and never permits publication', async () => {
+  await db.prepare("INSERT INTO commerce VALUES ('bbb','other','approved',0)").run();
+  let exchanges = 0;
+  const callback = '/api/instagram/callback';
+  provider.authorize = state => `${callback}?code=fake&state=${state}`;
+  provider.connect = async () => { exchanges++; return { token: 'staging-only', accountId: 'account', username: 'staging-test', expiresIn: 3600 }; };
+  const request = (path, method = 'GET', environment = 'staging') => handleInstagram(new Request(`${origin}${path}`, { method, headers: { Origin: origin } }), env, provider, environment);
+  const start = async () => (await (await request(`${base}/start`, 'POST')).json()).authorize;
+  assert.equal((await request('/api/commerces/bbb/instagram')).status, 404);
+  assert.equal((await request('/api/commerces/bbb/instagram/start', 'POST')).status, 404);
+  assert.equal((await request(`${callback}?state=bad`)).headers.get('Location'), '/commerces/mine?instagram=error');
+  const expired = await start();
+  await db.prepare('UPDATE instagram_state SET expires_at=0').run();
+  assert.equal((await request(expired)).headers.get('Location'), '/commerces/mine?instagram=error');
+  const attempt = await start();
+  assert.equal((await request(attempt, 'GET', 'local')).headers.get('Location'), '/commerces/mine?instagram=error');
+  assert.equal(exchanges, 0);
+  const result = await request(attempt);
+  assert.equal(result.headers.get('Location'), '/commerces/aaa?instagram=connected');
+  assert.equal(result.headers.get('Referrer-Policy'), 'no-referrer');
+  assert.equal((await request(attempt)).headers.get('Location'), '/commerces/mine?instagram=error');
+  assert.equal(exchanges, 1);
+  const connected = await connection();
+  await assert.rejects(open(connected.ciphertext, key, JSON.stringify(['local', 'aaa', connected.version])));
+  assert.equal(await open(connected.ciphertext, key, JSON.stringify(['staging', 'aaa', connected.version])), 'staging-only');
+  const body = await (await request(base)).json();
+  assert.equal(body.connection.username, 'staging-test');
+  assert.deepEqual(body.intents, []);
+  for (const action of ['prepare','confirm','dispatch']) assert.equal((await request(`${base}/${action}`, 'POST')).status, 404);
+  assert.deepEqual(calls, []);
+  assert.equal((await request(`${base}/disconnect`, 'POST')).status, 200);
+  assert.equal((await connection()).ciphertext, null);
+  await db.prepare("DELETE FROM commerce WHERE id='bbb'").run();
+});
+
 test('valid renewal persists a new encrypted token and uses it for dispatch', async () => {
   assert.equal((await confirm(await prepare())).body.status, 'published');
   const saved = await connection();

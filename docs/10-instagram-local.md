@@ -16,4 +16,17 @@ Residual risk: simulated renewal failures prove no publish and no credential ove
 
 ## Staging gate
 
+Run `node --test tests/e2e/instagram.test.mjs` to exercise connect-only in Edge. The disposable Worker uses `APP_ENV=staging`, an isolated D1 and a loopback callback; browser authorization and server token exchanges are intercepted. The test covers both authentication layers, connect/read/disconnect, hidden publication controls and blocked publication routes. It does not validate the deployed HTTPS origin or live Meta.
+
+Separate follow-ups before activation:
+
+1. Approve and update deployment validation for the Instagram variables.
+2. Declare the staging configuration separately; this change leaves `wrangler.jsonc` untouched.
+3. Verify that Cloudflare observability excludes sensitive OAuth data.
+4. Apply and verify the remote D1 migration under separate authorization.
+5. Provision staging secrets and configure the Meta app and callback.
+6. Authorize and run the first real connection and disconnection without publication.
+
+The Phase A configuration defaults to off when `INSTAGRAM_MODE` is absent. `wrangler.jsonc` is unchanged: the deployment validator accepts only `APP_ENV` in staging variables, and a regression check parses the file as strict JSON. The future staging declaration must set `INSTAGRAM_MODE=connect-only`, a valid `INSTAGRAM_APP_ID` and `INSTAGRAM_REDIRECT_URI=https://ivytrina-social-staging.banconahuel417.workers.dev/api/instagram/callback`. This requires a separately approved validator change. The Worker also needs staging-only `INSTAGRAM_APP_SECRET` and `INSTAGRAM_KEY_V1`, alongside the existing authentication secrets. Check Cloudflare observability separately before activation: request URLs and outgoing traces may contain OAuth codes, tokens or client secrets even though the application does not log them. Never activate while those values can be captured. The Worker denies publishing in connect-only mode; the panel cannot prepare or confirm a post.
+
 The real adapter is not selected by the Worker. Before staging, obtain separate approval for the destination, credentials, migration, configuration, secrets and deployment. Select the real adapter only under an explicitly enabled protected staging policy; keep production off. Register the exact HTTPS callback, provision a professional test account with the appropriate app role, use an immutable public JPEG, and confirm the top-level redirect through unchanged Basic Auth and Better Auth. Validate wiring, provider errors and read-only reconciliation before any real publish. Actual publication needs separate authorization for the exact account and image and explicit confirmation in the UI.

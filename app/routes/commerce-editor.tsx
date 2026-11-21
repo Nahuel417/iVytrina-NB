@@ -46,7 +46,10 @@ import { commerceRequest } from "~/lib/commerce-client";
 
 export const headers = () => ({ "Cache-Control": "no-store" });
 export const meta = () => [{ title: "Editar comercio | iVytrina" }];
-export const loader = ({ context }: LoaderFunctionArgs) => ({ instagram: appPolicy(context).instagramDemo === true });
+export const loader = ({ context }: LoaderFunctionArgs) => {
+  const policy = appPolicy(context);
+  return { instagram: policy.instagramDemo === true || policy.instagramConnectOnly === true, connectOnly: policy.instagramConnectOnly === true };
+};
 
 const emptyBranch = (): Branch => ({
   name: "",
@@ -66,7 +69,7 @@ export default function CommerceEditor() {
 function Editor({ id }: { id: string }) {
   const [searchParams] = useSearchParams();
   const fromAdmin = searchParams.get("from") === "admin";
-  const { instagram } = useLoaderData<typeof loader>();
+  const { instagram, connectOnly } = useLoaderData<typeof loader>();
   const [record, setRecord] = useState<Commerce | null>(null);
   const [name, setName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
@@ -432,7 +435,7 @@ function Editor({ id }: { id: string }) {
           </Card>
         </form>
       )}
-      {instagram && record && !fromAdmin && <InstagramPanel id={id} oauth={searchParams.get('instagram')} />}
+      {instagram && record && !fromAdmin && <InstagramPanel id={id} oauth={searchParams.get('instagram')} connectOnly={connectOnly} />}
     </AppShell>
   );
 }

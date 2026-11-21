@@ -11,7 +11,7 @@ const status: Record<string, string> = {
   unknown: 'Resultado incierto. No vuelvas a publicar esta imagen hasta verificar el resultado.', cancelled: 'Publicación cancelada.',
 };
 
-export function InstagramPanel({ id, oauth }: { id: string; oauth: string | null }) {
+export function InstagramPanel({ id, oauth, connectOnly }: { id: string; oauth: string | null; connectOnly: boolean }) {
   const url = `/api/commerces/${encodeURIComponent(id)}/instagram`;
   const [data, setData] = useState<Data>();
   const [busy, setBusy] = useState(false);
@@ -52,7 +52,7 @@ export function InstagramPanel({ id, oauth }: { id: string; oauth: string | null
   return <Card className="mt-6">
     <CardHeader>
       <CardTitle>Vytrina Social · Instagram</CardTitle>
-      <CardDescription>Modo local simulado. No se conecta ni publica en una cuenta real.</CardDescription>
+      <CardDescription>{connectOnly ? 'Solo conexión. La publicación está deshabilitada.' : 'Modo local simulado. No se conecta ni publica en una cuenta real.'}</CardDescription>
     </CardHeader>
     <CardContent className="space-y-4" aria-busy={busy}>
       {oauth === 'error' && <p role="alert">No se completó la conexión. Inicia un flujo nuevo para intentarlo de nuevo.</p>}
@@ -61,18 +61,18 @@ export function InstagramPanel({ id, oauth }: { id: string; oauth: string | null
       {data && <p role="status" className="break-words">{connection ? `${expired ? 'Conexión vencida:' : 'Cuenta conectada:'} @${connection.username}` : 'Sin cuenta conectada.'}</p>}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         {data && (!connection || expired) && <Button disabled={busy} onClick={() => void run('start')}>{expired ? 'Volver a conectar' : 'Conectar Instagram'}</Button>}
-        {connection && !expired && <Button disabled={busy || ['dispatching','unknown'].includes(latest?.status ?? '')} onClick={() => void run('prepare')}>{draft ? 'Preparar nueva vista previa' : 'Preparar imagen'}</Button>}
+        {!connectOnly && connection && !expired && <Button disabled={busy || ['dispatching','unknown'].includes(latest?.status ?? '')} onClick={() => void run('prepare')}>{draft ? 'Preparar nueva vista previa' : 'Preparar imagen'}</Button>}
         {connection && <Button variant="outline" disabled={busy} onClick={() => void run('disconnect')}>Desconectar</Button>}
         <Button variant="ghost" disabled={busy} onClick={() => void run()}>Actualizar estado</Button>
       </div>
-      {draft && !expired && <section aria-label="Vista previa de publicación" className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_1fr]">
+      {!connectOnly && draft && !expired && <section aria-label="Vista previa de publicación" className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_1fr]">
         <img src={draft.image_url} alt="Ilustración geométrica de prueba de Vytrina Social" width={480} height={480} className="w-full max-w-56 rounded-lg border" />
         <div className="space-y-3 break-words">
           <p>Se publicará esta imagen en <strong>@{draft.username}</strong>.</p>
           <Button disabled={busy} onClick={() => void run(`confirm?intent=${encodeURIComponent(draft.id)}`)}>Confirmar publicación</Button>
         </div>
       </section>}
-      {latest && <p role="status">{status[latest.status]}</p>}
+      {!connectOnly && latest && <p role="status">{status[latest.status]}</p>}
     </CardContent>
   </Card>;
 }

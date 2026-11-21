@@ -21,7 +21,7 @@ async function freePort() {
  * Creates an isolated project copy, seeds it, starts the local Worker and
  * launches Edge. Every runtime artifact stays in the scratch directory.
  */
-export async function createHarness({ label = "m1-e2e", seed, instagram = false } = {}) {
+export async function createHarness({ label = "m1-e2e", seed, instagram = false, configure, httpCredentials } = {}) {
   const root = new URL("../../", import.meta.url);
   let scratchParent = await realpath(tmpdir());
   if (process.platform === "win32") {
@@ -82,6 +82,8 @@ export async function createHarness({ label = "m1-e2e", seed, instagram = false 
 
     const port = await freePort();
     const origin = `http://127.0.0.1:${port}`;
+    await configure?.({ scratch, origin });
+    const auth = httpCredentials ? { Authorization: `Basic ${Buffer.from(`${httpCredentials.username}:${httpCredentials.password}`).toString('base64')}` } : {};
     child = spawn(process.execPath, ["node_modules/@react-router/dev/bin.cjs", "dev", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
       cwd: scratch,
       env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
@@ -92,7 +94,7 @@ export async function createHarness({ label = "m1-e2e", seed, instagram = false 
     let ready = false;
     for (let attempt = 0; attempt < 120; attempt++) {
       try {
-        if ((await fetch(origin)).ok) {
+        if ((await fetch(origin, { headers: auth })).ok) {
           ready = true;
           break;
         }
@@ -105,7 +107,7 @@ export async function createHarness({ label = "m1-e2e", seed, instagram = false 
 
     // Warm the dev server before tests attach error listeners. The first Vite
     // request can still be optimizing dependencies and would be noise here.
-    const warmContext = await browser.newContext();
+    const warmContext = await browser.newContext({ httpCredentials });
     const warm = await warmContext.newPage();
     await warm.goto(origin);
     await warm.waitForTimeout(2500);
@@ -168,7 +170,7 @@ export async function createHarness({ label = "m1-e2e", seed, instagram = false 
         for (const line of new Set(failedResponses)) t.diagnostic(line);
       },
       logs: () => logs,
-      newContext: () => browser.newContext(),
+      newContext: (options) => browser.newContext(options),
       close,
     };
   } catch (error) {

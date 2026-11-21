@@ -112,7 +112,7 @@ export function createRealInstagramProvider(options: RealInstagramProviderOption
   const graph = (path: string) => `${GRAPH_URL}/${API_VERSION}/${path}`;
 
   async function requestJson(url: string, init?: RequestInit): Promise<JsonRecord> {
-    const response = await fetcher(url, init);
+    const response = await fetcher(url, { ...init, redirect: 'error' });
     if (!response.ok) throw new Error(`Instagram API request failed (${response.status})`);
     let payload: unknown;
     try {
