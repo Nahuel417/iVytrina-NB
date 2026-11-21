@@ -29,6 +29,7 @@ export function validateConfig(c) {
     assert.ok(vars.INSTAGRAM_MODE === "connect-only", "Invalid Instagram mode");
     assert.ok(typeof vars.INSTAGRAM_APP_ID === "string" && /^[0-9]+$/.test(vars.INSTAGRAM_APP_ID) && !/\s/.test(vars.INSTAGRAM_APP_ID), "Invalid Instagram App ID");
     assert.ok(vars.INSTAGRAM_REDIRECT_URI === "https://ivytrina-social-staging.banconahuel417.workers.dev/api/instagram/callback", "Invalid Instagram redirect URI");
+    assert.ok(c.observability?.redact_query_string === true, "Instagram connect-only requires query string redaction");
   }
   assert.equal(c.assets?.binding, "ASSETS");
   assert.equal(c.assets?.run_worker_first, true);

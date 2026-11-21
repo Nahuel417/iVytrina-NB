@@ -16,6 +16,12 @@ Residual risk: simulated renewal failures prove no publish and no credential ove
 
 ## Staging gate
 
+Staging declares `observability.enabled: true` and `observability.redact_query_string: true`. Wrangler documents removal of query strings from request URLs in logs and traces. The deploy validator requires the boolean `true` for connect-only, but this only checks declared configuration. It does not establish protection for outgoing subrequests, stored events, exceptions, exports, Logpush, or live diagnostic tools. It does not redact bodies, headers, custom messages, or historical records.
+
+OAuth callbacks carry `code` and `state` in the query; Meta exchanges and renewal may put access tokens and the app secret in outgoing URLs. The code exchange also uses a form body. Do not capture full URLs, bodies, authentication headers, cookies, raw errors, or browser traces during real OAuth.
+
+Before activation, obtain separate approval for deployment, synthetic traffic and narrowly scoped event inspection. Keep Instagram off. Inventory active channels and sampling, then send one Basic-Auth-protected callback request containing unique fictitious `code` and `state` markers. Expect a 404, no Meta calls and no D1 writes. For outbound coverage, separately approve a temporary Basic Auth and Better Auth protected probe that performs one HTTPS request with a fictitious query marker to an approved non-Meta destination, without forwarding credentials; remove the probe after testing. Correlate by request or trace ID and a short time window, not by a query value. Use only the new correlated events, check storage and each active destination, and record pass/fail without exporting raw events. A missing event without a correlated positive control is inconclusive. If a channel leaks or cannot be verified, disable affected invocation logging, tracing or exports and verify again. Until every relevant channel is covered or disabled, keep OAuth off.
+
 Run `node --test tests/e2e/instagram.test.mjs` to exercise connect-only in Edge. The disposable Worker uses `APP_ENV=staging`, an isolated D1 and a loopback callback; browser authorization and server token exchanges are intercepted. The test covers both authentication layers, connect/read/disconnect, hidden publication controls and blocked publication routes. It does not validate the deployed HTTPS origin or live Meta.
 
 Separate follow-ups before activation:
