@@ -17,11 +17,12 @@ const visible = 'id,status,media_id,username,image_url,updated_at';
 const ownerCheck = 'EXISTS(SELECT 1 FROM commerce WHERE id=commerce_id AND owner_id=?)';
 const publishable = "EXISTS(SELECT 1 FROM commerce WHERE id=commerce_id AND status='approved' AND suspended=0)";
 
-export async function handleInstagram(request: Request, env: CloudflareEnv & { INSTAGRAM_KEY_V1?: string; INSTAGRAM_KEY_V2?: string }, providerOverride?: InstagramProvider) {
+export async function handleInstagram(request: Request, env: CloudflareEnv & { INSTAGRAM_KEY_V1?: string; INSTAGRAM_KEY_V2?: string }, providerOverride?: InstagramProvider, environment: 'local' | 'staging' = 'local') {
   const url = new URL(request.url);
   const returning = url.pathname === callback;
   const route = /^\/api\/commerces\/([\w-]+)\/instagram(?:\/(start|disconnect|prepare|confirm))?$/.exec(url.pathname);
   if (!returning && !route) return error('No disponible.', 404);
+  if (environment === 'staging' && (!providerOverride || ![undefined, 'start', 'disconnect'].includes(route?.[2]))) return error('No disponible.', 404);
   const go = (id?: string, result = 'error') => redirect(id ? `/commerces/${id}?instagram=${result}` : `/commerces/mine?instagram=${result}`);
   try {
     const session = await localSession(request, env);
@@ -35,7 +36,7 @@ export async function handleInstagram(request: Request, env: CloudflareEnv & { I
     const keys: Record<string, string | undefined> = { v1: env.INSTAGRAM_KEY_V1, v2: env.INSTAGRAM_KEY_V2 };
     const keyVersion = keys.v2 ? 'v2' : 'v1';
     const key = keys[keyVersion];
-    const aad = (id: string, version: number) => JSON.stringify(['local', id, version]);
+    const aad = (id: string, version: number) => JSON.stringify([environment, id, version]);
     const owned = (id: string) => sql('SELECT id FROM commerce WHERE id=? AND owner_id=?', id, user).first();
 
     if (returning) {
@@ -43,9 +44,9 @@ export async function handleInstagram(request: Request, env: CloudflareEnv & { I
       const state = url.searchParams.get('state');
       if (!state || !/^[\da-f-]{73}$/.test(state)) return go();
       const attempt = await sql(`UPDATE instagram_state SET consumed_at=? WHERE digest=? AND owner_id=? AND session_id=?
-        AND environment='local' AND consumed_at IS NULL AND expires_at>? AND ${ownerCheck}
+        AND environment=? AND consumed_at IS NULL AND expires_at>? AND ${ownerCheck}
         AND version=(SELECT version FROM instagram_connection WHERE instagram_connection.commerce_id=instagram_state.commerce_id)
-        RETURNING commerce_id,version`, now, await digest(state), user, sid, now, user).first<{ commerce_id: string; version: number }>();
+        RETURNING commerce_id,version`, now, await digest(state), user, sid, environment, now, user).first<{ commerce_id: string; version: number }>();
       if (!attempt) return go();
       const { commerce_id: id, version } = attempt;
       const code = url.searchParams.get('code');
@@ -69,6 +70,7 @@ export async function handleInstagram(request: Request, env: CloudflareEnv & { I
 
     if (!action) {
       const connected = await connection();
+      if (environment === 'staging') return json({ connection: connected ? { username: connected.username, expiresAt: connected.expires_at } : null, intents: [] });
       const history = await sql(`SELECT ${visible} FROM instagram_intent WHERE commerce_id=? AND ${ownerCheck} AND (status <> 'draft' OR (session_id=? AND version=?)) ORDER BY created_at DESC LIMIT 12`, id, user, sid, connected?.version ?? -1).all<Intent>();
       return json({ connection: connected ? { username: connected.username, expiresAt: connected.expires_at } : null,
         intents: history.results.map(item => ({ ...item, status: item.status === 'dispatching' && now - item.updated_at > 5 * minute ? 'unknown' : item.status })) });
@@ -87,7 +89,7 @@ export async function handleInstagram(request: Request, env: CloudflareEnv & { I
       await db.batch([
         sql('DELETE FROM instagram_state WHERE digest IN (SELECT digest FROM instagram_state WHERE expires_at<=? LIMIT 100)', now),
         sql('INSERT OR IGNORE INTO instagram_connection(commerce_id) SELECT id FROM commerce WHERE id=? AND owner_id=?', id, user),
-        sql(`INSERT INTO instagram_state SELECT ?,commerce_id,?,?, 'local',version,?,NULL FROM instagram_connection WHERE commerce_id=? AND ${ownerCheck}`, await digest(state), user, sid, now + 10 * minute, id, user),
+        sql(`INSERT INTO instagram_state SELECT ?,commerce_id,?,?,?,version,?,NULL FROM instagram_connection WHERE commerce_id=? AND ${ownerCheck}`, await digest(state), user, sid, environment, now + 10 * minute, id, user),
       ]);
       return json({ authorize: provider.authorize(state) });
     }

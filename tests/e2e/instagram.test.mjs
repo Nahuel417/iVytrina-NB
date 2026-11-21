@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHarness, password } from './support.mjs';
 
-test('Instagram simulated journey and concurrent confirmation', { timeout: 180000 }, async () => {
-  const h = await createHarness({ label: 'instagram', instagram: true, seed: `
+const seed = `
     import { readFile } from 'node:fs/promises';
     import { getPlatformProxy } from 'wrangler';
     import { createLocalAuth } from './workers/auth.ts';
@@ -24,7 +23,64 @@ test('Instagram simulated journey and concurrent confirmation', { timeout: 18000
       const sql = await readFile('instagram.sql','utf8');
       await db.batch(sql.split(';').filter(s=>s.trim()).map(s=>db.prepare(s)));
     } finally { await p.dispose(); }
-  ` });
+  `;
+
+test('Staging connect-only journey with isolated OAuth responses', { timeout: 180000 }, async () => {
+  const credentials = { username: 'fixture', password: 'basic-fixture', send: 'always' };
+  const h = await createHarness({ label: 'instagram-staging', instagram: true, seed, httpCredentials: credentials,
+    async configure({ scratch, origin }) {
+      const callback = `${origin}/api/instagram/callback`;
+      await appendFile(join(scratch, '.dev.vars'), `\nAPP_ENV=staging\nINSTAGRAM_MODE=connect-only\nINSTAGRAM_APP_ID=12345\nINSTAGRAM_APP_SECRET=oauth-fixture\nINSTAGRAM_REDIRECT_URI=${callback}\nSTAGING_BASIC_USER=fixture\nSTAGING_BASIC_PASS=basic-fixture\n`);
+      const mode = join(scratch, 'workers/instagram-mode.ts');
+      await writeFile(mode, (await readFile(mode, 'utf8')).replace(/https:\/\/[^']+\/api\/instagram\/callback/, callback));
+      // Replace transport only in the disposable copy. Unexpected server-side
+      // requests fail rather than escaping to the network.
+      const provider = join(scratch, 'workers/instagram-provider.ts');
+      const source = await readFile(provider, 'utf8');
+      assert.ok(source.includes('options.fetchImpl ?? fetch'));
+      await writeFile(provider, source.replace('options.fetchImpl ?? fetch', `async (input: string) => {
+        const path = new URL(input).pathname;
+        if (path === '/oauth/access_token') return Response.json({ access_token: 'short-fixture', permissions: 'instagram_business_basic,instagram_business_content_publish' });
+        if (path === '/access_token') return Response.json({ access_token: 'long-fixture', expires_in: 3600 });
+        if (path === '/v27.0/me') return Response.json({ user_id: '123', username: 'staging_fixture' });
+        throw new Error('Unexpected outbound request');
+      }`));
+    },
+  });
+  try {
+    const base = `${h.origin}/api/commerces/aaa/instagram`;
+    assert.equal((await fetch(`${base}`)).status, 401);
+    assert.equal((await fetch(`${h.origin}/api/instagram/callback`)).status, 401);
+    const context = await h.newContext({ httpCredentials: credentials });
+    assert.equal((await context.request.get(base)).status(), 401); // Basic alone is insufficient.
+    const page = await h.newPage(context);
+    await context.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin === h.origin) return route.continue();
+      if (url.origin !== 'https://www.instagram.com' || url.pathname !== '/oauth/authorize') return route.abort();
+      const callback = new URL(url.searchParams.get('redirect_uri'));
+      assert.equal(callback.origin, h.origin);
+      callback.searchParams.set('state', url.searchParams.get('state'));
+      callback.searchParams.set('code', 'fixture');
+      return route.fulfill({ status: 302, headers: { location: callback.href } });
+    });
+    await h.signIn(page, 'owner@example.test', '/commerces/aaa');
+    await page.getByRole('button', { name: 'Conectar Instagram', exact: true }).click();
+    await page.getByText('Cuenta conectada: @staging_fixture').waitFor();
+    await page.getByRole('button', { name: 'Actualizar estado' }).click();
+    assert.equal((await (await context.request.get(base)).json()).connection.username, 'staging_fixture');
+    assert.equal(await page.getByRole('button', { name: /preparar|confirmar publicación/i }).count(), 0);
+    for (const action of ['prepare', 'confirm', 'dispatch']) {
+      assert.equal((await context.request.post(`${base}/${action}`, { headers: { Origin: h.origin } })).status(), 404);
+    }
+    await page.getByRole('button', { name: 'Desconectar' }).click();
+    await page.getByText('Sin cuenta conectada.', { exact: true }).waitFor();
+    assert.equal((await (await context.request.get(base)).json()).connection, null);
+  } finally { await h.close(); }
+});
+
+test('Instagram simulated journey and concurrent confirmation', { timeout: 180000 }, async () => {
+  const h = await createHarness({ label: 'instagram', instagram: true, seed });
   try {
     const context = await h.newContext();
     const page = await h.newPage(context);
