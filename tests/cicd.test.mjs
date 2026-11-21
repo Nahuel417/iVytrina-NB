@@ -52,7 +52,10 @@ test("admits only complete connect-only Instagram staging variables", () => {
   const config = { ...source.env.staging, targetEnvironment: "staging" };
   const vars = { APP_ENV: "staging", INSTAGRAM_MODE: "connect-only", INSTAGRAM_APP_ID: "123", INSTAGRAM_REDIRECT_URI: "https://ivytrina-social-staging.banconahuel417.workers.dev/api/instagram/callback" };
   validateConfig(config);
-  validateConfig({ ...config, vars });
+  validateConfig({ ...config, vars, observability: { enabled: true, redact_query_string: true } });
+  for (const observability of [undefined, { enabled: true }, { enabled: true, redact_query_string: false }, { enabled: true, redact_query_string: "true" }]) {
+    assert.throws(() => validateConfig({ ...config, vars, observability }), /requires query string redaction/);
+  }
   for (const key of Object.keys(vars)) {
     const partial = { ...vars };
     delete partial[key];
