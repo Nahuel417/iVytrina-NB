@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  candidate:
     if: >-
       ${{ github.event.pull_request.merged == true &&
           github.event.pull_request.base.ref == 'staging' &&
@@ -23,10 +23,27 @@ jobs:
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.event.pull_request.base.repo.full_name == github.repository }}
     runs-on: windows-latest
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
     timeout-minutes: 30
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+      - name: Read declared staging mode
+        id: mode
+        run: node scripts/validate-staging-deploy.mjs mode
+
+  deploy:
+    needs: candidate
+    if: needs.candidate.outputs.mode == 'off'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: &candidate_env
+      CANDIDATE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+    steps: &deploy_steps
       - name: Require authorized merged PR
         shell: pwsh
         env:
@@ -60,6 +77,9 @@ jobs:
           CLOUDFLARE_ENV: staging
 
       - name: Validate staging target
+        id: target
+        env:
+          EXPECTED_MODE: ${{ needs.candidate.outputs.mode }}
         run: node scripts/validate-staging-deploy.mjs config
 
       - name: Dry run
@@ -79,7 +99,7 @@ jobs:
         run: node scripts/validate-staging-deploy.mjs
 
       - name: Deploy
-        if: steps.replay.outputs.already_active == 'false'
+        if: github.job == 'deploy' && steps.replay.outputs.already_active == 'false' && steps.target.outputs.instagram_mode == 'off'
         shell: pwsh
         run: |
           "Integrated SHA: $env:CANDIDATE_SHA" | Out-File -Append $env:GITHUB_STEP_SUMMARY
@@ -89,3 +109,49 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_STAGING_ACCOUNT_ID }}
+
+      - name: Deploy connect-only
+        if: github.job == 'deploy-connect-only' && steps.replay.outputs.already_active == 'false' && steps.target.outputs.instagram_mode == 'connect-only'
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:META_APP_SECRET) -or
+              [string]::IsNullOrWhiteSpace($env:INSTAGRAM_KEY_V1)) {
+            throw 'Connect-only requires both Instagram secrets in the staging environment'
+          }
+          $directory = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $directory | Out-Null
+          try {
+            $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+            $acl.SetAccessRuleProtection($true, $false)
+            $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+              $identity, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+            Set-Acl -LiteralPath $directory -AclObject $acl
+            $file = Join-Path $directory 'secrets.json'
+            @{
+              META_APP_SECRET = $env:META_APP_SECRET
+              INSTAGRAM_KEY_V1 = $env:INSTAGRAM_KEY_V1
+            } | ConvertTo-Json -Compress | Set-Content -LiteralPath $file -Encoding utf8NoBOM
+            Remove-Item Env:META_APP_SECRET, Env:INSTAGRAM_KEY_V1
+            $env:WRANGLER_LOG_PATH = Join-Path $directory 'logs'
+            $env:WRANGLER_LOG_SANITIZE = 'true'
+            node node_modules/wrangler/bin/wrangler.js deploy --config build/server/wrangler.json --tag $env:CANDIDATE_SHA --secrets-file $file *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Deployment failed; inspect active version before retrying' }
+            "Integrated SHA: $env:CANDIDATE_SHA (connect-only)" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          } finally {
+            Remove-Item -LiteralPath $directory -Recurse -Force
+          }
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_STAGING_ACCOUNT_ID }}
+          META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
+          INSTAGRAM_KEY_V1: ${{ secrets.INSTAGRAM_KEY_V1 }}
+
+  deploy-connect-only:
+    needs: candidate
+    if: needs.candidate.outputs.mode == 'connect-only'
+    runs-on: windows-latest
+    environment: staging
+    timeout-minutes: 30
+    env: *candidate_env
+    steps: *deploy_steps

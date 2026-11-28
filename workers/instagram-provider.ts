@@ -7,19 +7,32 @@ export interface InstagramProvider {
   publish(token: string, accountId: string, container: string): Promise<string>;
 }
 
-export interface RealInstagramProviderOptions {
-  clientId: string;
-  clientSecret: string;
+export type UnifiedInstagramAccount = { id: string; username: string };
+export type UnifiedInstagramConnection = {
+  token: string;
+  clientBusinessId: string;
+  loginConfigId: string;
+  accounts: UnifiedInstagramAccount[];
+  expiresIn: number | null;
+};
+
+export interface UnifiedInstagramProvider {
+  authorize(state: string): string;
+  connect(code: string): Promise<UnifiedInstagramConnection>;
+}
+
+export interface UnifiedInstagramProviderOptions {
+  appId: string;
+  appSecret: string;
+  loginConfigId: string;
   callbackUrl: string;
   fetchImpl?: typeof fetch;
 }
 
-const AUTHORIZATION_URL = "https://www.instagram.com/oauth/authorize";
-const OAUTH_TOKEN_URL = "https://api.instagram.com/oauth/access_token";
-const GRAPH_URL = "https://graph.instagram.com";
-const API_VERSION = "v27.0";
-const SCOPES = "instagram_business_basic,instagram_business_content_publish";
 const MOCK_EXPIRY_SECONDS = 5_184_000;
+const UNIFIED_AUTHORIZATION_URL = "https://www.facebook.com/dialog/oauth";
+const UNIFIED_GRAPH_URL = "https://graph.facebook.com/v27.0";
+const UNIFIED_MAX_ACCOUNT_PAGES = 100;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -30,46 +43,12 @@ function record(value: unknown): JsonRecord {
   return value as JsonRecord;
 }
 
-function responseData(value: unknown): JsonRecord {
-  const root = record(value);
-  const data = root.data ?? root;
-  const first = Array.isArray(data) ? data[0] : data;
-  return record(first);
-}
-
 function requiredString(data: JsonRecord, name: string): string {
   const value = data[name];
   if ((typeof value !== "string" && typeof value !== "number") || String(value).length === 0) {
     throw new Error(`Instagram API response is missing ${name}`);
   }
   return String(value);
-}
-
-function requiredExpiry(data: JsonRecord): number {
-  const value = data.expires_in;
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throw new Error("Instagram API response is missing expires_in");
-  }
-  return value;
-}
-
-function requireScopes(data: JsonRecord): void {
-  const permissions = data.permissions;
-  const granted = typeof permissions === "string"
-    ? permissions.split(",")
-    : Array.isArray(permissions)
-      ? permissions.filter((permission): permission is string => typeof permission === "string")
-      : [];
-  const grantedSet = new Set(granted.map((permission) => permission.trim()));
-  if (SCOPES.split(",").some((scope) => !grantedSet.has(scope))) {
-    throw new Error("Instagram authorization did not grant all required permissions");
-  }
-}
-
-function form(values: Record<string, string>): URLSearchParams {
-  const body = new URLSearchParams();
-  for (const [name, value] of Object.entries(values)) body.set(name, value);
-  return body;
 }
 
 export function mockInstagram(callback: string): InstagramProvider {
@@ -106,13 +85,17 @@ export function mockInstagram(callback: string): InstagramProvider {
   };
 }
 
-export function createRealInstagramProvider(options: RealInstagramProviderOptions): InstagramProvider {
+
+export function createUnifiedInstagramProvider(options: UnifiedInstagramProviderOptions): UnifiedInstagramProvider {
   const callbackUrl = new URL(options.callbackUrl).toString();
   const fetcher = options.fetchImpl ?? fetch;
-  const graph = (path: string) => `${GRAPH_URL}/${API_VERSION}/${path}`;
 
-  async function requestJson(url: string, init?: RequestInit): Promise<JsonRecord> {
-    const response = await fetcher(url, { ...init, redirect: 'error' });
+  async function requestJson(url: string, token?: string): Promise<JsonRecord> {
+    const response = await fetcher(url, {
+      method: "GET",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      redirect: "error",
+    });
     if (!response.ok) throw new Error(`Instagram API request failed (${response.status})`);
     let payload: unknown;
     try {
@@ -120,85 +103,79 @@ export function createRealInstagramProvider(options: RealInstagramProviderOption
     } catch {
       throw new Error("Instagram API returned invalid JSON");
     }
-    return responseData(payload);
+    return record(payload);
+  }
+
+  async function assignedAccounts(token: string): Promise<UnifiedInstagramAccount[]> {
+    const accounts: UnifiedInstagramAccount[] = [];
+    const knownIds = new Set<string>();
+    const cursors = new Set<string>();
+    let after: string | undefined;
+
+    for (let pageNumber = 0; pageNumber < UNIFIED_MAX_ACCOUNT_PAGES; pageNumber += 1) {
+      const url = new URL(`${UNIFIED_GRAPH_URL}/me/assigned_instagram_accounts`);
+      url.searchParams.set("fields", "id,username");
+      if (after) url.searchParams.set("after", after);
+      const page = await requestJson(url.toString(), token);
+      if (!Array.isArray(page.data)) throw new Error("Instagram API returned an invalid account list");
+      for (const value of page.data) {
+        const account = record(value);
+        const id = requiredString(account, "id");
+        const username = requiredString(account, "username");
+        if (!knownIds.has(id)) {
+          knownIds.add(id);
+          accounts.push({ id, username });
+        }
+      }
+
+      const paging = page.paging === undefined ? undefined : record(page.paging);
+      const pageCursors = paging?.cursors === undefined ? undefined : record(paging.cursors);
+      const next = pageCursors?.after;
+      if (next === undefined || next === null || next === "") return accounts;
+      if (typeof next !== "string" || cursors.has(next)) throw new Error("Instagram API returned an invalid account cursor");
+      if (pageNumber === UNIFIED_MAX_ACCOUNT_PAGES - 1) throw new Error("Instagram account pagination exceeded the safety limit");
+      cursors.add(next);
+      after = next;
+    }
+
+    return accounts;
   }
 
   return {
     authorize(state) {
-      const url = new URL(AUTHORIZATION_URL);
+      const url = new URL(UNIFIED_AUTHORIZATION_URL);
       url.search = new URLSearchParams({
-        client_id: options.clientId,
+        client_id: options.appId,
+        config_id: options.loginConfigId,
         redirect_uri: callbackUrl,
         response_type: "code",
-        scope: SCOPES,
+        display: "popup",
+        prompt: "login",
         state,
       }).toString();
       return url.toString();
     },
 
     async connect(code) {
-      const body = new FormData();
-      body.set("client_id", options.clientId);
-      body.set("client_secret", options.clientSecret);
-      body.set("grant_type", "authorization_code");
-      body.set("redirect_uri", callbackUrl);
-      body.set("code", code);
-      const authorization = await requestJson(OAUTH_TOKEN_URL, { method: "POST", body });
-      requireScopes(authorization);
-      const shortToken = requiredString(authorization, "access_token");
-
-      const exchangeUrl = new URL(`${GRAPH_URL}/access_token`);
+      const exchangeUrl = new URL(`${UNIFIED_GRAPH_URL}/oauth/access_token`);
       exchangeUrl.search = new URLSearchParams({
-        grant_type: "ig_exchange_token",
-        client_secret: options.clientSecret,
-        access_token: shortToken,
+        client_id: options.appId,
+        client_secret: options.appSecret,
+        code,
       }).toString();
       const exchange = await requestJson(exchangeUrl.toString());
       const token = requiredString(exchange, "access_token");
-      const expiresIn = requiredExpiry(exchange);
+      const rawExpiry = exchange.expires_in;
+      const expiresIn = typeof rawExpiry === "number" && Number.isSafeInteger(rawExpiry) && rawExpiry > 0
+        ? rawExpiry
+        : null;
 
-      const profileUrl = new URL(graph("me"));
-      profileUrl.search = new URLSearchParams({ fields: "user_id,username", access_token: token }).toString();
-      const profile = await requestJson(profileUrl.toString());
-      return {
-        token,
-        accountId: requiredString(profile, "user_id"),
-        username: requiredString(profile, "username"),
-        expiresIn,
-      };
-    },
-
-    async refresh(token) {
-      const url = new URL(`${GRAPH_URL}/refresh_access_token`);
-      url.search = new URLSearchParams({ grant_type: "ig_refresh_token", access_token: token }).toString();
-      const refreshed = await requestJson(url.toString());
-      return {
-        token: requiredString(refreshed, "access_token"),
-        expiresIn: requiredExpiry(refreshed),
-      };
-    },
-
-    async create(token, accountId, image) {
-      const response = await requestJson(graph(`${encodeURIComponent(accountId)}/media`), {
-        method: "POST",
-        body: form({ image_url: image, access_token: token }),
-      });
-      return requiredString(response, "id");
-    },
-
-    async status(token, container) {
-      const url = new URL(graph(encodeURIComponent(container)));
-      url.search = new URLSearchParams({ fields: "status_code", access_token: token }).toString();
-      const response = await requestJson(url.toString());
-      return requiredString(response, "status_code");
-    },
-
-    async publish(token, accountId, container) {
-      const response = await requestJson(graph(`${encodeURIComponent(accountId)}/media_publish`), {
-        method: "POST",
-        body: form({ creation_id: container, access_token: token }),
-      });
-      return requiredString(response, "id");
+      const profileUrl = new URL(`${UNIFIED_GRAPH_URL}/me`);
+      profileUrl.searchParams.set("fields", "client_business_id");
+      const profile = await requestJson(profileUrl.toString(), token);
+      const clientBusinessId = requiredString(profile, "client_business_id");
+      const accounts = await assignedAccounts(token);
+      return { token, clientBusinessId, loginConfigId: options.loginConfigId, accounts, expiresIn };
     },
   };
 }

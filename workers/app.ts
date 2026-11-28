@@ -7,7 +7,8 @@ import { resolveAppPolicy } from "./env-policy";
 import { isSuperadmin } from "../app/lib/roles";
 import { handleInstagram } from "./instagram";
 import { resolveInstagramMode, type InstagramBindings } from "./instagram-mode";
-import { createRealInstagramProvider } from "./instagram-provider";
+import { createUnifiedInstagramProvider } from "./instagram-provider";
+import { handleUnifiedInstagram } from "./instagram-unified";
 
 const handleRequest = createRequestHandler(
   () => import("virtual:react-router/server-build"),
@@ -24,7 +25,7 @@ export default {
     const instagramEnv: typeof env & InstagramBindings = env;
     const mode = resolveInstagramMode(policy.env, instagramEnv, url);
     policy.instagramDemo = mode === 'demo';
-    policy.instagramConnectOnly = mode === 'connect-only';
+    policy.instagramConnectOnly = mode === 'connect-only' || mode === 'unified-local';
 
     // Temporary staging protection. It runs before SSR, assets and every API
     // so no route can bypass it, and it fails closed when unconfigured.
@@ -56,10 +57,12 @@ export default {
 
     if (path === "/api/instagram/callback" || /^\/api\/commerces\/[^/]+\/instagram(?:\/|$)/.test(path)) {
       if (mode === 'off') return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
-      if (mode === 'connect-only') {
-        const provider = createRealInstagramProvider({ clientId: instagramEnv.INSTAGRAM_APP_ID!,
-          clientSecret: instagramEnv.INSTAGRAM_APP_SECRET!, callbackUrl: instagramEnv.INSTAGRAM_REDIRECT_URI! });
-        return handleInstagram(downstream, instagramEnv, provider, 'staging');
+      if (mode === 'unified-local' || mode === 'connect-only') {
+        const provider = createUnifiedInstagramProvider({
+          appId: instagramEnv.META_APP_ID!, appSecret: instagramEnv.META_APP_SECRET!,
+          loginConfigId: instagramEnv.META_LOGIN_CONFIG_ID!, callbackUrl: mode === 'connect-only' ? instagramEnv.INSTAGRAM_REDIRECT_URI! : new URL('/api/instagram/callback', request.url).href,
+        });
+        return handleUnifiedInstagram(downstream, instagramEnv, provider, mode === 'connect-only' ? 'staging' : 'unified-local');
       }
       return handleInstagram(downstream, instagramEnv);
     }

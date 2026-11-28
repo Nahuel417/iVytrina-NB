@@ -25,11 +25,18 @@ export function validateConfig(c) {
   const keys = Object.keys(vars);
   assert.ok(keys.includes("APP_ENV"), "Invalid staging variables");
   if (keys.length !== 1) {
-    assert.ok(keys.length === 4 && ["INSTAGRAM_APP_ID", "INSTAGRAM_MODE", "INSTAGRAM_REDIRECT_URI"].every(key => keys.includes(key)), "Unexpected or incomplete staging variables");
+    assert.ok(keys.length === 5 && ["META_APP_ID", "META_LOGIN_CONFIG_ID", "INSTAGRAM_MODE", "INSTAGRAM_REDIRECT_URI"].every(key => keys.includes(key)), "Unexpected or incomplete staging variables");
     assert.ok(vars.INSTAGRAM_MODE === "connect-only", "Invalid Instagram mode");
-    assert.ok(typeof vars.INSTAGRAM_APP_ID === "string" && /^[0-9]+$/.test(vars.INSTAGRAM_APP_ID) && !/\s/.test(vars.INSTAGRAM_APP_ID), "Invalid Instagram App ID");
+    for (const id of [vars.META_APP_ID, vars.META_LOGIN_CONFIG_ID]) {
+      assert.ok(typeof id === "string" && /^[0-9]+$/.test(id) && !/\s/.test(id), "Invalid Meta identifier");
+    }
     assert.ok(vars.INSTAGRAM_REDIRECT_URI === "https://ivytrina-social-staging.banconahuel417.workers.dev/api/instagram/callback", "Invalid Instagram redirect URI");
     assert.ok(c.observability?.redact_query_string === true, "Instagram connect-only requires query string redaction");
+    const { enabled, logs, traces, issues } = c.observability;
+    assert.ok(enabled === false && logs?.enabled === false && logs.invocation_logs === false &&
+      logs.persist === false && traces?.enabled === false && issues?.enabled === false &&
+      [logs.destinations, traces.destinations].every(v => v == null || Array.isArray(v) && v.length === 0),
+    "Instagram connect-only requires observability capture to be disabled");
   }
   assert.equal(c.assets?.binding, "ASSETS");
   assert.equal(c.assets?.run_worker_first, true);
@@ -74,14 +81,23 @@ export function activeTagMatches(deployment, version, candidate) {
 }
 
 if (process.argv[1]?.endsWith("validate-staging-deploy.mjs")) {
-  if (process.argv[2] === "config") {
+  if (process.argv[2] === "mode") {
+    const { vars } = JSON.parse(readFileSync("wrangler.jsonc", "utf8")).env.staging;
+    const mode = vars.INSTAGRAM_MODE ?? "off";
+    assert.ok(mode === "off" || mode === "connect-only", "Invalid staging mode");
+    writeFileSync(process.env.GITHUB_OUTPUT, `mode=${mode}\n`, { flag: "a" });
+  } else if (process.argv[2] === "config") {
     // The Vite adapter omits this setting from its flattened output.
     const source = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
     assert.equal(source.env.staging.preview_urls, false);
     const config = JSON.parse(readFileSync("build/server/wrangler.json", "utf8"));
     config.preview_urls ??= false;
     validateConfig(config);
+    if (process.env.EXPECTED_MODE) assert.equal(config.vars.INSTAGRAM_MODE ?? "off", process.env.EXPECTED_MODE);
     writeFileSync("build/server/wrangler.json", JSON.stringify(config, null, 2));
+    if (process.env.GITHUB_OUTPUT) {
+      writeFileSync(process.env.GITHUB_OUTPUT, `instagram_mode=${config.vars.INSTAGRAM_MODE ?? "off"}\n`, { flag: "a" });
+    }
   } else if (process.argv[2] === "replay") {
     const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, CANDIDATE_SHA: candidate, GITHUB_OUTPUT: output } = process.env;
     assert.equal(account, "db33280b69e75577cd03a973c4affb80");
