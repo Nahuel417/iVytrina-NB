@@ -17,12 +17,13 @@ const visible = 'id,status,media_id,username,image_url,updated_at';
 const ownerCheck = 'EXISTS(SELECT 1 FROM commerce WHERE id=commerce_id AND owner_id=?)';
 const publishable = "EXISTS(SELECT 1 FROM commerce WHERE id=commerce_id AND status='approved' AND suspended=0)";
 
-export async function handleInstagram(request: Request, env: CloudflareEnv & { INSTAGRAM_KEY_V1?: string; INSTAGRAM_KEY_V2?: string }, providerOverride?: InstagramProvider, environment: 'local' | 'staging' = 'local') {
+export async function handleInstagram(request: Request, env: CloudflareEnv & { INSTAGRAM_KEY_V1?: string; INSTAGRAM_KEY_V2?: string }, providerOverride?: InstagramProvider, environment: 'local' | 'staging' | 'unified-local' = 'local') {
   const url = new URL(request.url);
   const returning = url.pathname === callback;
   const route = /^\/api\/commerces\/([\w-]+)\/instagram(?:\/(start|disconnect|prepare|confirm))?$/.exec(url.pathname);
   if (!returning && !route) return error('No disponible.', 404);
   if (environment === 'staging' && (!providerOverride || ![undefined, 'start', 'disconnect'].includes(route?.[2]))) return error('No disponible.', 404);
+  if (environment === 'unified-local' && (!providerOverride || returning || !route || ![undefined, 'start', 'disconnect'].includes(route[2]))) return error('No disponible.', 404);
   const go = (id?: string, result = 'error') => redirect(id ? `/commerces/${id}?instagram=${result}` : `/commerces/mine?instagram=${result}`);
   try {
     const session = await localSession(request, env);
