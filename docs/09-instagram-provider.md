@@ -1,8 +1,10 @@
 # Instagram provider contract
 
-`workers/instagram-provider.ts` defines the provider boundary used by the later local integration. It is not wired into the Worker. The real adapter accepts an injected `fetchImpl` for isolated tests; only calls made through a real adapter without that override can reach Meta.
+`workers/instagram-provider.ts` defines the local simulator and the connect-only Unified Login adapter. The real adapter accepts an injected `fetchImpl` for isolated tests.
 
-`InstagramProvider` exposes `authorize(state)`, `connect(code)`, `refresh(token)`, `create(token, accountId, image)`, `status(token, container)`, and `publish(token, accountId, container)`. `createRealInstagramProvider({ clientId, clientSecret, callbackUrl, fetchImpl? })` builds the Meta adapter. It requests `instagram_business_basic` and `instagram_business_content_publish`, checks that both were granted (array or CSV response), exchanges the authorization code and short-lived token, then reads `user_id` and `username`. Media methods create a container, read its `status_code`, and publish it.
+`createUnifiedInstagramProvider` opens Facebook Login for Business with the Meta App ID and configuration ID. It exchanges the code through Graph API, reads `client_business_id` and discovers assigned professional accounts. The Unified Login provider does not refresh or publish. The handler stores the token, business ID, and configuration ID together in encrypted `instagram_connection.ciphertext`; `expires_at` is nullable when no confirmed expiry is available. No migration beyond `0003` is required. Disconnect clears the local connection without revoking the Meta integration.
+
+Staging stays OFF by default. The Unified Login candidate requires `META_APP_ID`, `META_LOGIN_CONFIG_ID`, the canonical `INSTAGRAM_REDIRECT_URI`, and `INSTAGRAM_MODE=connect-only`. The staging GitHub Environment supplies `META_APP_SECRET` and `INSTAGRAM_KEY_V1` only on the connect-only job. Confirm effective outbound observability settings before opening OAuth: the documented GET exchange carries the code and app secret in its query.
 
 `mockInstagram(callback)` is deterministic and makes no network calls. Its authorization redirect adds `code=mock` and the supplied `state`; it returns stable synthetic connection and media identifiers and reports container status `FINISHED`. It is intended only for local simulation.
 

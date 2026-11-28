@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { open, seal } from "../workers/instagram-crypto.ts";
-import { createRealInstagramProvider, mockInstagram } from "../workers/instagram-provider.ts";
+import { createUnifiedInstagramProvider, mockInstagram } from "../workers/instagram-provider.ts";
 
 const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -32,139 +32,85 @@ test("mock Instagram provider simulates the complete provider contract without n
   await assert.rejects(provider.connect("not-mock"), /Mock Instagram provider only accepts code=mock/);
 });
 
-test("real Instagram provider builds OAuth authorization URL and exchanges a code", async () => {
+test("Unified Login exchanges a code and discovers assigned accounts with bearer cursor pagination", async () => {
   const requests = [];
   const responses = [
-    jsonResponse({ data: { access_token: "short-token", user_id: "account-123", permissions: "instagram_business_basic,instagram_business_content_publish" } }),
-    jsonResponse({ access_token: "long-token", expires_in: 3600 }),
-    jsonResponse({ data: { user_id: "account-123", username: "brand_account" } }),
+    jsonResponse({ access_token: "opaque-business-token" }),
+    jsonResponse({ client_business_id: "business-1" }),
+    jsonResponse({ data: [{ id: "ig-1", username: "first" }], paging: { cursors: { after: "cursor/one" }, next: "https://attacker.example/steal" } }),
+    jsonResponse({ data: [{ id: "ig-2", username: "second" }], paging: { cursors: {} } }),
   ];
-  const provider = createRealInstagramProvider({
-    clientId: "client-id",
-    clientSecret: "client-secret",
-    callbackUrl: "https://app.example.test/instagram/callback",
+  const provider = createUnifiedInstagramProvider({
+    appId: "123456",
+    appSecret: "meta-secret",
+    loginConfigId: "config-7",
+    callbackUrl: "http://127.0.0.1:5173/api/instagram/callback",
     fetchImpl: async (input, init) => {
       requests.push({ url: String(input), init });
       return responses.shift();
     },
   });
 
-  const authorize = new URL(provider.authorize("state value"));
-  assert.equal(authorize.origin + authorize.pathname, "https://www.instagram.com/oauth/authorize");
-  assert.equal(authorize.searchParams.get("client_id"), "client-id");
-  assert.equal(authorize.searchParams.get("redirect_uri"), "https://app.example.test/instagram/callback");
+  const authorize = new URL(provider.authorize("state-value"));
+  assert.equal(authorize.origin + authorize.pathname, "https://www.facebook.com/dialog/oauth");
+  assert.equal(authorize.searchParams.get("client_id"), "123456");
+  assert.equal(authorize.searchParams.get("config_id"), "config-7");
+  assert.equal(authorize.searchParams.get("redirect_uri"), "http://127.0.0.1:5173/api/instagram/callback");
   assert.equal(authorize.searchParams.get("response_type"), "code");
-  assert.equal(authorize.searchParams.get("scope"), "instagram_business_basic,instagram_business_content_publish");
-  assert.equal(authorize.searchParams.get("state"), "state value");
+  assert.equal(authorize.searchParams.get("state"), "state-value");
 
   assert.deepEqual(await provider.connect("authorization-code"), {
-    token: "long-token",
-    accountId: "account-123",
-    username: "brand_account",
-    expiresIn: 3600,
+    token: "opaque-business-token",
+    clientBusinessId: "business-1",
+    loginConfigId: "config-7",
+    accounts: [{ id: "ig-1", username: "first" }, { id: "ig-2", username: "second" }],
+    expiresIn: null,
   });
-  assert.equal(requests.length, 3);
-  assert.equal(requests[0].url, "https://api.instagram.com/oauth/access_token");
-  assert.equal(requests[0].init.method, "POST");
-  assert.ok(requests[0].init.body instanceof FormData);
-  assert.deepEqual(Object.fromEntries(requests[0].init.body.entries()), {
-    client_id: "client-id",
-    client_secret: "client-secret",
-    grant_type: "authorization_code",
-    redirect_uri: "https://app.example.test/instagram/callback",
-    code: "authorization-code",
-  });
-
-  const exchange = new URL(requests[1].url);
-  assert.equal(exchange.origin + exchange.pathname, "https://graph.instagram.com/access_token");
-  assert.equal(exchange.searchParams.get("grant_type"), "ig_exchange_token");
-  assert.equal(exchange.searchParams.get("client_secret"), "client-secret");
-  assert.equal(exchange.searchParams.get("access_token"), "short-token");
-  const profile = new URL(requests[2].url);
-  assert.equal(profile.origin + profile.pathname, "https://graph.instagram.com/v27.0/me");
-  assert.equal(profile.searchParams.get("fields"), "user_id,username");
-  assert.equal(profile.searchParams.get("access_token"), "long-token");
-});
-
-test("real Instagram provider rejects OAuth responses missing a requested CSV permission", async () => {
-  let requests = 0;
-  const provider = createRealInstagramProvider({
-    clientId: "client-id",
-    clientSecret: "client-secret",
-    callbackUrl: "https://app.example.test/callback",
-    fetchImpl: async () => {
-      requests += 1;
-      return jsonResponse({ data: {
-        access_token: "short-token",
-        permissions: "instagram_business_basic",
-      } });
-    },
-  });
-
-  await assert.rejects(provider.connect("authorization-code"), /Instagram authorization did not grant all required permissions/);
-  assert.equal(requests, 1, "a short token must not be exchanged when a required permission is absent");
-});
-
-test("real Instagram provider refreshes, creates, checks, and publishes media containers", async () => {
-  const requests = [];
-  const responses = [
-    jsonResponse({ access_token: "refreshed-token", expires_in: 7200 }),
-    jsonResponse({ id: "container-1" }),
-    jsonResponse({ status_code: "FINISHED" }),
-    jsonResponse({ id: "media-1" }),
-  ];
-  const provider = createRealInstagramProvider({
-    clientId: "client-id",
-    clientSecret: "client-secret",
-    callbackUrl: "https://app.example.test/callback",
-    fetchImpl: async (input, init) => {
-      requests.push({ url: String(input), init });
-      return responses.shift();
-    },
-  });
-
-  assert.deepEqual(await provider.refresh("old-token"), { token: "refreshed-token", expiresIn: 7200 });
-  assert.equal(await provider.create("refreshed-token", "account-1", "https://img.example.test/post.jpg"), "container-1");
-  assert.equal(await provider.status("refreshed-token", "container-1"), "FINISHED");
-  assert.equal(await provider.publish("refreshed-token", "account-1", "container-1"), "media-1");
   assert.equal(requests.length, 4);
+  const exchange = new URL(requests[0].url);
+  assert.equal(exchange.origin + exchange.pathname, "https://graph.facebook.com/v27.0/oauth/access_token");
+  assert.deepEqual([...exchange.searchParams.keys()].sort(), ["client_id", "client_secret", "code"]);
+  assert.equal(exchange.searchParams.get("client_id"), "123456");
+  assert.equal(exchange.searchParams.get("client_secret"), "meta-secret");
+  assert.equal(exchange.searchParams.get("code"), "authorization-code");
+  assert.equal(requests[0].init.method, "GET");
 
-  const refresh = new URL(requests[0].url);
-  assert.equal(refresh.origin + refresh.pathname, "https://graph.instagram.com/refresh_access_token");
-  assert.equal(refresh.searchParams.get("grant_type"), "ig_refresh_token");
-  assert.equal(refresh.searchParams.get("access_token"), "old-token");
-
-  assert.equal(requests[1].url, "https://graph.instagram.com/v27.0/account-1/media");
-  assert.equal(requests[1].init.method, "POST");
-  assert.deepEqual(Object.fromEntries(requests[1].init.body.entries()), {
-    image_url: "https://img.example.test/post.jpg",
-    access_token: "refreshed-token",
-  });
-
-  const status = new URL(requests[2].url);
-  assert.equal(status.origin + status.pathname, "https://graph.instagram.com/v27.0/container-1");
-  assert.equal(status.searchParams.get("fields"), "status_code");
-  assert.equal(status.searchParams.get("access_token"), "refreshed-token");
-
-  assert.equal(requests[3].url, "https://graph.instagram.com/v27.0/account-1/media_publish");
-  assert.equal(requests[3].init.method, "POST");
-  assert.deepEqual(Object.fromEntries(requests[3].init.body.entries()), {
-    creation_id: "container-1",
-    access_token: "refreshed-token",
-  });
+  assert.equal(requests[1].url, "https://graph.facebook.com/v27.0/me?fields=client_business_id");
+  assert.equal(requests[1].init.headers.Authorization, "Bearer opaque-business-token");
+  const firstPage = new URL(requests[2].url);
+  assert.equal(firstPage.origin + firstPage.pathname, "https://graph.facebook.com/v27.0/me/assigned_instagram_accounts");
+  assert.equal(firstPage.searchParams.get("fields"), "id,username");
+  assert.equal(firstPage.searchParams.has("access_token"), false);
+  assert.equal(requests[2].init.headers.Authorization, "Bearer opaque-business-token");
+  const secondPage = new URL(requests[3].url);
+  assert.equal(secondPage.origin + secondPage.pathname, "https://graph.facebook.com/v27.0/me/assigned_instagram_accounts");
+  assert.equal(secondPage.searchParams.get("after"), "cursor/one");
+  assert.equal(secondPage.searchParams.has("access_token"), false);
+  assert.equal(requests[3].init.headers.Authorization, "Bearer opaque-business-token");
+  assert.equal(requests.every(({ url }) => !url.includes("attacker.example")), true);
 });
 
-test("real Instagram provider reports HTTP failures without exposing response bodies", async () => {
-  const provider = createRealInstagramProvider({
-    clientId: "client-id",
-    clientSecret: "client-secret",
-    callbackUrl: "https://app.example.test/callback",
-    fetchImpl: async () => new Response("sensitive-token-detail", { status: 400 }),
+test("Unified Login treats malformed optional expiry as unknown and never exposes error bodies", async () => {
+  const responses = [
+    jsonResponse({ access_token: "opaque-business-token", expires_in: "unknown" }),
+    jsonResponse({ client_business_id: "business-1" }),
+    jsonResponse({ data: [{ id: "ig-1", username: "first" }] }),
+  ];
+  const provider = createUnifiedInstagramProvider({
+    appId: "123456", appSecret: "meta-secret", loginConfigId: "config-7",
+    callbackUrl: "http://127.0.0.1/api/instagram/callback",
+    fetchImpl: async () => responses.shift(),
   });
+  assert.equal((await provider.connect("code")).expiresIn, null);
 
-  await assert.rejects(provider.refresh("token"), (error) => {
-    assert.match(error.message, /Instagram API request failed \(400\)/);
-    assert.equal(error.message.includes("sensitive-token-detail"), false);
+  const failed = createUnifiedInstagramProvider({
+    appId: "123456", appSecret: "meta-secret", loginConfigId: "config-7",
+    callbackUrl: "http://127.0.0.1/api/instagram/callback",
+    fetchImpl: async () => new Response("token-leak-detail", { status: 401 }),
+  });
+  await assert.rejects(failed.connect("code"), error => {
+    assert.match(error.message, /Instagram API request failed \(401\)/);
+    assert.equal(error.message.includes("token-leak-detail"), false);
     return true;
   });
 });

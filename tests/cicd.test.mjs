@@ -50,9 +50,21 @@ test("requires staging resources, worker-first assets and previews explicitly of
 test("admits only complete connect-only Instagram staging variables", () => {
   const source = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url)));
   const config = { ...source.env.staging, targetEnvironment: "staging" };
-  const vars = { APP_ENV: "staging", INSTAGRAM_MODE: "connect-only", INSTAGRAM_APP_ID: "123", INSTAGRAM_REDIRECT_URI: "https://ivytrina-social-staging.banconahuel417.workers.dev/api/instagram/callback" };
+  const vars = { APP_ENV: "staging", INSTAGRAM_MODE: "connect-only", META_APP_ID: "123", META_LOGIN_CONFIG_ID: "789", INSTAGRAM_REDIRECT_URI: "https://ivytrina-social-staging.banconahuel417.workers.dev/api/instagram/callback" };
   validateConfig(config);
-  validateConfig({ ...config, vars, observability: { enabled: true, redact_query_string: true } });
+  const observability = {
+    enabled: false, redact_query_string: true,
+    logs: { enabled: false, invocation_logs: false, persist: false },
+    traces: { enabled: false }, issues: { enabled: false },
+  };
+  validateConfig({ ...config, vars, observability });
+  for (const override of [
+    { enabled: true }, { logs: { ...observability.logs, invocation_logs: true } },
+    { logs: { ...observability.logs, persist: true } }, { traces: { enabled: true } },
+    { issues: { enabled: true } }, { logs: { ...observability.logs, destinations: ["unexpected"] } },
+  ]) {
+    assert.throws(() => validateConfig({ ...config, vars, observability: { ...observability, ...override } }), /capture to be disabled/);
+  }
   for (const observability of [undefined, { enabled: true }, { enabled: true, redact_query_string: false }, { enabled: true, redact_query_string: "true" }]) {
     assert.throws(() => validateConfig({ ...config, vars, observability }), /requires query string redaction/);
   }
@@ -61,9 +73,9 @@ test("admits only complete connect-only Instagram staging variables", () => {
     delete partial[key];
     assert.throws(() => validateConfig({ ...config, vars: partial }));
   }
-  for (const patch of [{ APP_ENV: "production" }, { INSTAGRAM_APP_ID: "123\n" }, { INSTAGRAM_APP_ID: 123 },
+  for (const patch of [{ APP_ENV: "production" }, { META_APP_ID: "123\n" }, { META_APP_ID: 123 },
     { INSTAGRAM_MODE: "publish" }, { INSTAGRAM_REDIRECT_URI: `${vars.INSTAGRAM_REDIRECT_URI}?x=1` },
-    { INSTAGRAM_APP_SECRET: "fixture" }, { INSTAGRAM_KEY_V1: "fixture" }, { INSTAGRAM_PUBLISH: "true" }]) {
+    { META_APP_SECRET: "fixture" }, { INSTAGRAM_KEY_V1: "fixture" }, { INSTAGRAM_PUBLISH: "true" }]) {
     assert.throws(() => validateConfig({ ...config, vars: { ...vars, ...patch } }), error => !error.message.includes("fixture"));
   }
 });
@@ -89,10 +101,17 @@ test("workflow triggers and deployment interlocks remain fixed", () => {
     assert.doesNotMatch(text, /^  (push|workflow_dispatch|pull_request_target):/m);
     if (branch === "main") {
       assert.match(text, /^    if: \$\{\{ false \}\}\s*$/m);
+      assert.doesNotMatch(text, /--secrets-file|META_APP_SECRET|INSTAGRAM_KEY_V1/);
     } else {
       const guard = text.match(/^    if: >-\r?\n((?:      [^\r\n]+\r?\n)+)/m)?.[1];
       assert.equal(guard?.trim().replace(/\s+/g, " "), "${{ github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'staging' && github.event.pull_request.head.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository }}");
+      const [off, connect] = text.split("- name: Deploy connect-only");
+      assert.match(off, /instagram_mode == 'off'/);
+      assert.doesNotMatch(off, /--secrets-file|META_APP_SECRET|INSTAGRAM_KEY_V1/);
+      assert.match(connect, /instagram_mode == 'connect-only'/);
+      assert.match(connect, /--secrets-file \$file \*> \$null/);
+      assert.match(connect, /finally\s*\{\s*Remove-Item -LiteralPath \$directory/);
     }
-    assert.doesNotMatch(text, /--secrets-file|migrations apply|pnpm test/);
+    assert.doesNotMatch(text, /migrations apply|pnpm test/);
   }
 });

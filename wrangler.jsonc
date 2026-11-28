@@ -12,12 +12,24 @@
     "staging": {
       "name": "ivytrina-social-staging",
       "preview_urls": false,
-      "vars": { "APP_ENV": "staging" },
+      "vars": {
+        "APP_ENV": "staging",
+        "INSTAGRAM_MODE": "connect-only",
+        "META_APP_ID": "1008195378284375",
+        "META_LOGIN_CONFIG_ID": "1487224293301316",
+        "INSTAGRAM_REDIRECT_URI": "https://ivytrina-social-staging.banconahuel417.workers.dev/api/instagram/callback"
+      },
       "d1_databases": [
         { "binding": "DB", "database_name": "ivytrina-nb-staging", "database_id": "ba1f35fc-6047-4bcc-939d-0c931634f0ec" }
       ],
       "assets": { "binding": "ASSETS", "run_worker_first": true },
-      "observability": { "enabled": true, "redact_query_string": true },
+      "observability": {
+        "enabled": false,
+        "redact_query_string": true,
+        "logs": { "enabled": false, "invocation_logs": false, "persist": false },
+        "traces": { "enabled": false },
+        "issues": { "enabled": false }
+      },
       "secrets": { "required": ["AUTH_SECRET", "STAGING_BASIC_USER", "STAGING_BASIC_PASS"] }
     }
   }
