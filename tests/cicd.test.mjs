@@ -1,7 +1,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { activeTagMatches, reconcilePR, validateConfig, validateEvent, validateRevision } from "../scripts/validate-staging-deploy.mjs";
+import { activeTagMatches, reconcilePR, validateConfig, validateEvent, validateRevision, validatePush } from "../scripts/validate-staging-deploy.mjs";
+
+test('push admits only a merged same-repository promotion owning the exact revision', () => {
+  const sha = 'a'.repeat(40), repo = 'example/private';
+  const event = { ref: 'refs/heads/staging', after: sha, deleted: false, forced: false, repository: { full_name: repo } };
+  const pr = { merged: true, merge_commit_sha: sha, base: { ref: 'staging', repo: { full_name: repo } }, head: { ref: 'develop', sha, repo: { full_name: repo } } };
+  assert.equal(validatePush(event, repo, sha, [pr]), sha);
+  assert.throws(() => validatePush(event, repo, sha, []));
+  assert.throws(() => validatePush(event, repo, sha, [pr, pr]));
+  for (const patch of [{ merged: false }, { merge_commit_sha: 'b'.repeat(40) },
+    { head: { ...pr.head, ref: 'other' } }, { head: { ...pr.head, repo: { full_name: 'fork/private' } } },
+    { base: { ...pr.base, ref: 'main' } }]) {
+    assert.throws(() => validatePush(event, repo, sha, [{ ...pr, ...patch }]));
+  }
+  for (const patch of [{ forced: true }, { deleted: true }, { ref: 'refs/heads/develop' }, { after: 'b'.repeat(40) }]) {
+    assert.throws(() => validatePush({ ...event, ...patch }, repo, sha, [pr]));
+  }
+});
 
 test("only a same-repository develop to staging merged PR is admitted", () => {
   const repository = "example/private";
@@ -97,14 +114,18 @@ test("workflow triggers and deployment interlocks remain fixed", () => {
   for (const [name, branch] of [["deploy-staging", "staging"], ["deploy-production", "main"]]) {
     const text = workflow(name);
     assert.ok(text.includes(`branches: [${branch}]`));
-    assert.match(text, /on:\s+pull_request:[\s\S]*?types: \[closed\]/);
-    assert.doesNotMatch(text, /^  (push|workflow_dispatch|pull_request_target):/m);
     if (branch === "main") {
+      assert.match(text, /on:\s+pull_request:[\s\S]*?types: \[closed\]/);
       assert.match(text, /^    if: \$\{\{ false \}\}\s*$/m);
       assert.doesNotMatch(text, /--secrets-file|META_APP_SECRET|INSTAGRAM_KEY_V1/);
     } else {
-      const guard = text.match(/^    if: >-\r?\n((?:      [^\r\n]+\r?\n)+)/m)?.[1];
-      assert.equal(guard?.trim().replace(/\s+/g, " "), "${{ github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'staging' && github.event.pull_request.head.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository }}");
+      assert.match(text, /on:\s+push:\s+branches: \[staging\]/);
+      assert.doesNotMatch(text, /^  (pull_request|workflow_dispatch|pull_request_target):/m);
+      assert.match(text, /if: github.ref == 'refs\/heads\/staging' && github.event.deleted == false && github.event.forced == false/);
+      assert.ok(text.indexOf('Admit promotion before reading candidate') < text.indexOf('Read declared staging mode'));
+      assert.ok(text.indexOf('Admit exact current integrated tree') < text.indexOf('secrets.CLOUDFLARE_STAGING_API_TOKEN'));
+      assert.match(text, /Reject stale candidate immediately before deployment/);
+      assert.match(text, /CANDIDATE_SHA: \$\{\{ github.sha \}\}/);
       const [off, connect] = text.split("- name: Deploy connect-only");
       assert.match(off, /instagram_mode == 'off'/);
       assert.doesNotMatch(off, /--secrets-file|META_APP_SECRET|INSTAGRAM_KEY_V1/);
@@ -114,4 +135,21 @@ test("workflow triggers and deployment interlocks remain fixed", () => {
     }
     assert.doesNotMatch(text, /migrations apply|pnpm test/);
   }
+});
+
+test('public CI is credential-free and active actions are immutable', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const cd = readFileSync(new URL('../.github/workflows/deploy-staging.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(ci, /secrets\.|pull_request_target|self-hosted|id-token:\s*write/);
+  assert.match(ci, /permissions:\s+contents: read/);
+  for (const text of [ci, cd]) {
+    for (const [, action] of text.matchAll(/uses:\s*([^\s#]+)/g)) assert.match(action, /^[\w.-]+\/[\w.-]+@[a-f0-9]{40}$/);
+    assert.equal([...text.matchAll(/uses: actions\/checkout@/g)].length, [...text.matchAll(/persist-credentials: false/g)].length);
+  }
+  const off = cd.split('\n  deploy:')[1].split('\n  deploy-connect-only:')[0];
+  assert.match(off, /environment: staging/);
+  const ordinaryStep = off.split('- name: Deploy connect-only')[0];
+  assert.doesNotMatch(ordinaryStep, /secrets\.(META_APP_SECRET|INSTAGRAM_KEY_V1)/);
+  const connect = cd.split('\n  deploy-connect-only:')[1];
+  assert.match(connect, /environment: staging/);
 });

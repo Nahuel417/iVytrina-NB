@@ -1,5 +1,5 @@
 import { createRequestHandler, RouterContextProvider } from "react-router";
-import { appPolicyContext } from "../app/lib/app-policy";
+import { appPolicyContext, pageAuthContext } from "../app/lib/app-policy";
 import { createLocalAuth, mailboxAllowed } from "./auth";
 import { checkStagingBasicAuth } from "./basic-auth";
 import { handleCommerceRequest, localSession } from "./commerces";
@@ -74,15 +74,21 @@ export default {
       if (!policy.commerces) return new Response(null, { status: 404 });
       return handleCommerceRequest(downstream, env);
     }
-    const superadminPage = path === "/admin/applications" || path === "/admin/requests" || path.startsWith("/admin/requests/");
-    const privateCommerce = path === "/commerces/mine" || (path.startsWith("/commerces/") && path !== "/commerces/new");
+    // Route redirects must pass through React Router's Single Fetch encoder.
+    const navigationPath = path.replace(/\.data$/, '').replace(/\/_$/, '') || '/';
+    const superadminPage = navigationPath === "/admin/applications" || navigationPath === "/admin/requests" || navigationPath.startsWith("/admin/requests/");
+    const privateCommerce = navigationPath === "/commerces/mine" || (navigationPath.startsWith("/commerces/") && navigationPath !== "/commerces/new");
+    const pageGuard = async (): Promise<Response | null> => {
     if (superadminPage || privateCommerce) {
       if (!(superadminPage ? policy.admin : policy.commerces)) return new Response(null, { status: 404 });
       try {
         const session = await localSession(downstream, env);
         if (!session) {
           const login = new URL("/auth/login", request.url);
-          login.searchParams.set("next", path + url.search);
+          const query = new URLSearchParams(url.search);
+          query.delete('_routes');
+          query.delete('_index');
+          login.searchParams.set("next", navigationPath + (query.size ? `?${query}` : ''));
           return Response.redirect(login, 303);
         }
         if (superadminPage && !isSuperadmin(session.user.role)) {
@@ -90,6 +96,8 @@ export default {
         }
       } catch { return new Response("Autenticación no disponible", { status: 503, headers: { "Cache-Control": "no-store" } }); }
     }
+    return null;
+    };
     if (path === "/api/local-mailbox") {
       if (!policy.mailbox) return new Response(null, { status: 404 });
       if (!mailboxAllowed(downstream) || request.method !== "GET") return new Response(null, { status: 403 });
@@ -117,6 +125,7 @@ export default {
     }
     const context = new RouterContextProvider();
     context.set(appPolicyContext, policy);
+    context.set(pageAuthContext, pageGuard);
     return handleRequest(downstream, context);
   },
 } satisfies ExportedHandler<CloudflareEnv>;

@@ -1,6 +1,6 @@
 # Git and CI/CD delivery
 
-Status: local preparation only. Both deployment jobs are unconditionally disabled.
+Status: staging uses promotion admission; production remains unconditionally disabled.
 
 The current policy supersedes earlier direct-push staging instructions:
 `feat/* → develop → staging → main`, using human PR merges.
@@ -22,7 +22,9 @@ The `db` job tests auth and commerce persistence plus ordered D1 migrations,
 schema integrity and rejected foreign-key and check-constraint violations.
 All test databases are isolated and local. `pnpm test` is unchanged for local development.
 
-Staging admission reconciles the close event with the GitHub PR API and requires a same-repository merged develop-to-staging PR,
+Staging runs on pushes exclusively to `staging`. Before exposing deployment credentials,
+admission resolves the event SHA's associated PRs through the GitHub API and requires
+exactly one same-repository merged develop-to-staging PR owning that merge SHA,
 the exact resulting SHA, equality with the PR head tree, and the current staging tip.
 The tip is checked again before deployment. Concurrency serializes deployments;
 pending runs may be replaced and ordering is not guaranteed. A merge arriving after
@@ -41,7 +43,16 @@ scope, then authorize a first controlled deployment. Record PR, SHA, run, versio
 Check Basic Auth separately after publishing. An uncertain deploy requires read-only
 inspection before retry. No automatic migrations or restoration are allowed.
 
-GitHub private Free branch rules remain operational policy, not enforced protection.
+The Environment may restrict deployments exclusively to the `staging` branch:
+push runs use `refs/heads/staging`, not a PR merge ref. Remove the temporary
+PR-ref exception manually only after authorizing the updated workflow.
+
+Branch rules must require reviewed PRs and disallow direct/force pushes and bypass
+for all actors able to change staging or its workflow/validator. This cannot be
+enforced by a workflow stored in the branch it protects: a permitted direct push
+could replace the admission script itself. Verify effective rules and bypass lists
+before relying on this guarantee. If the hosting plan cannot enforce these rules,
+that remains an operational security limitation, not a guarantee of this validator.
 Repository secrets are accessible to trusted workflow authors, not isolated by branch.
 The replay guard reads the active Cloudflare version and skips deployment when its
 tag matches the integrated SHA. This is not a history-wide guarantee after a manual

@@ -61,6 +61,18 @@ export function validateRevision(candidate, checkout, integratedTree, sourceTree
   assert.equal(tip, candidate, "Stale staging candidate");
 }
 
+export function validatePush(event, repository, candidate, pulls) {
+  assert.equal(event.ref, 'refs/heads/staging');
+  assert.equal(event.deleted, false);
+  assert.equal(event.forced, false);
+  assert.equal(event.repository.full_name, repository);
+  assert.equal(event.after, candidate);
+  assert.match(candidate, /^[a-f0-9]{40}$/);
+  const matches = pulls.filter(pr => pr.merge_commit_sha === candidate && pr.merged === true);
+  assert.equal(matches.length, 1, 'Exactly one merged promotion must own the pushed revision');
+  return validateEvent({ action: 'closed', pull_request: matches[0] }, repository, candidate);
+}
+
 export function reconcilePR(event, live, repository, candidate) {
   assert.equal(live.number, event.number);
   assert.equal(validateEvent({ action: "closed", pull_request: live }, repository, candidate), event.pull_request.head.sha);
@@ -113,11 +125,16 @@ if (process.argv[1]?.endsWith("validate-staging-deploy.mjs")) {
     writeFileSync(output, `already_active=${activeTagMatches(active, version.result, candidate)}\n`, { flag: "a" });
   } else {
     const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-    const head = validateEvent(event, process.env.GITHUB_REPOSITORY, process.env.CANDIDATE_SHA);
+    const repository = process.env.GITHUB_REPOSITORY;
+    const candidate = process.env.CANDIDATE_SHA;
+    const linked = await get(`https://api.github.com/repos/${repository}/commits/${candidate}/pulls?per_page=100`, process.env.GH_TOKEN);
+    assert.ok(Array.isArray(linked) && linked.length < 100, 'Ambiguous PR association');
+    const pulls = await Promise.all(linked.filter(pr => pr.merge_commit_sha === candidate).map(pr => {
+      assert.ok(Number.isSafeInteger(pr.number) && pr.number > 0);
+      return get(`https://api.github.com/repos/${repository}/pulls/${pr.number}`, process.env.GH_TOKEN);
+    }));
+    const head = validatePush(event, repository, candidate, pulls);
     const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-    assert.ok(Number.isSafeInteger(event.number) && event.number > 0);
-    const live = await get(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/pulls/${event.number}`, process.env.GH_TOKEN);
-    reconcilePR(event, live, process.env.GITHUB_REPOSITORY, process.env.CANDIDATE_SHA);
     validateRevision(process.env.CANDIDATE_SHA, git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}"), git("rev-parse", `${head}^{tree}`), git("ls-remote", "origin", "refs/heads/staging").split(/\s/)[0]);
   }
   console.log("Staging admission passed.");

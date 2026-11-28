@@ -51,6 +51,9 @@ export const denyPolicy: AppPolicy = {
 const contextKey = Symbol.for("ivytrina.appPolicyContext");
 const registry = globalThis as unknown as Record<symbol, unknown>;
 
+const authKey = Symbol.for('ivytrina.pageAuthContext');
+export const pageAuthContext = (registry[authKey] ??= createContext<(() => Promise<Response | null>) | null>(null)) as ReturnType<typeof createContext<(() => Promise<Response | null>) | null>>;
+
 export const appPolicyContext = (registry[contextKey] ??= createContext<AppPolicy>(denyPolicy)) as ReturnType<
   typeof createContext<AppPolicy>
 >;
