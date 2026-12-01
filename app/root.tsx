@@ -9,8 +9,15 @@ import {
   ScrollRestoration,
 } from "react-router";
 import type { Route } from "./+types/root";
-import { appPolicy } from "./lib/app-policy";
+import { appPolicy, pageAuthContext } from "./lib/app-policy";
 import "./app.css";
+
+export const middleware: Route.MiddlewareFunction[] = [async ({ context }, next) => {
+  const guard = context.get(pageAuthContext);
+  const denied = guard ? await guard() : null;
+  if (denied) throw denied;
+  return next();
+}];
 
 export function loader({ context }: Route.LoaderArgs) {
   return { mailbox: appPolicy(context).mailbox };
