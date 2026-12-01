@@ -58,3 +58,27 @@ The replay guard reads the active Cloudflare version and skips deployment when i
 tag matches the integrated SHA. This is not a history-wide guarantee after a manual
 rollback. Runtime API compatibility and acceptance in GitHub remain unverified;
 do not activate either job based solely on local tests.
+
+## Recovering a promotion missed while staging CD was disabled
+
+Re-enabling the staging workflow does not replay a push that happened while it was
+disabled. Do not push directly to `staging`, manually deploy, or rerun an older
+workflow run to compensate.
+
+Recover through a new, authorized promotion:
+
+1. Confirm the staging workflow is enabled, the `staging` Environment accepts only
+   the `staging` branch, and the branch protections and deployment secrets remain
+   in effect.
+2. If `develop` has no new, useful change to promote, first merge a useful change
+   into `develop` through its normal PR and required CI checks. Do not create a
+   no-op change solely to trigger deployment.
+3. Open a new PR from `develop` to `staging` and merge it through the protected
+   promotion process. Staging does not run CI; this merge's push is the CD trigger.
+4. Confirm the new run validates the merged PR and current `staging` tip, then
+   record the PR, merge SHA, run, and deployed Cloudflare version. Verify the
+   expected version is active before treating recovery as complete.
+
+If no run starts, or admission or deployment fails, stop and inspect the event,
+PR, branch tip, and run logs before taking another action. Do not bypass admission
+or use an old run as a substitute for a new promotion.
